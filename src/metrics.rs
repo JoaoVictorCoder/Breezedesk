@@ -177,6 +177,7 @@ impl Metrics {
         let now = chrono::Local::now();
         use chrono::{Datelike, Timelike};
         match name {
+            "os" => Some(Value::Str(std::env::consts::OS.to_string())),
             "cpu" => num(self.snap.cpu as f64, 0),
             "ram" => num(self.ram_percent() as f64, 0),
             "ram_used" => num(self.snap.ram_used as f64 / GB, 1),
@@ -323,6 +324,9 @@ impl Metrics {
     fn find_disk(&self, drive: &str) -> Option<(u64, u64)> {
         let want = drive.trim_end_matches(['\\', '/']).to_lowercase();
         let want = if want.len() == 1 { format!("{want}:") } else { want };
+        // Widgets written for Windows ask for C:, the system drive: that is "/" here.
+        #[cfg(not(windows))]
+        let want = if want == "c:" { String::new() } else { want };
         self.snap
             .disks
             .iter()
@@ -364,6 +368,10 @@ fn sampler(shared: Arc<Shared>) {
             // Same program in several processes (browsers...) counts once.
             let mut by_name: std::collections::HashMap<String, (f32, u64)> = std::collections::HashMap::new();
             for p in sys.processes().values() {
+                // Linux lists threads too; they repeat their process's numbers.
+                if p.thread_kind().is_some() {
+                    continue;
+                }
                 let name = p.name().to_string_lossy().trim_end_matches(".exe").to_string();
                 if name.is_empty() || name == "System Idle Process" || name == "Idle" {
                     continue;
@@ -439,7 +447,7 @@ fn lhm_temp(sensors: &[(String, String, f32)], kind: &str) -> Option<f32> {
     let temps = sensors.iter().filter(|(_, id, _)| id.contains("/temperature/"));
     let of_kind: Vec<&(String, String, f32)> = temps.filter(|(_, id, _)| id.split('/').nth(1).is_some_and(|d| d.contains(kind))).collect();
     // Prefer the package / core sensor, otherwise the hottest one.
-    let preferred = ["cpu package", "core (tctl/tdie)", "core average", "gpu core", "gpu hot spot"];
+    let preferred = ["cpu package", "core (tctl/tdie)", "core average", "gpu core", "gpu hot spot", "package id 0", "tctl", "edge"];
     preferred
         .iter()
         .find_map(|p| of_kind.iter().find(|(n, _, _)| n.to_lowercase() == *p).map(|(_, _, v)| *v))

@@ -179,7 +179,7 @@ pub fn get(url: &str) -> Result<String, String> {
 #[cfg(not(windows))]
 pub fn get_bytes(url: &str) -> Result<Vec<u8>, String> {
     let out = std::process::Command::new("curl")
-        .args(["-sSL", "--max-time", "20", url])
+        .args(["-sSLf", "--max-time", "120", "-A", concat!("Breezedesk/", env!("CARGO_PKG_VERSION")), url])
         .output()
         .map_err(|e| e.to_string())?;
     if !out.status.success() {

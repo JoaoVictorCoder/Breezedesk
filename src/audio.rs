@@ -1,4 +1,5 @@
-//! Audio visualizer: captures what the speakers are playing (WASAPI loopback)
+//! Audio visualizer: captures what the speakers are playing (WASAPI loopback
+//! on Windows, the PulseAudio/PipeWire monitor source on Linux)
 //! and turns it into a spectrum with an FFT. The capture only runs while a
 //! widget is reading it.
 
@@ -43,7 +44,7 @@ impl Audio {
             return;
         }
         self.started = true;
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         {
             let (shared, last, epoch) = (self.shared.clone(), self.last_read.clone(), self.epoch);
             std::thread::spawn(move || imp::run(shared, last, epoch));
@@ -118,7 +119,7 @@ pub fn fft(re: &mut [f32], im: &mut [f32]) {
 }
 
 /// Turns the latest samples into smoothed 0..1 magnitudes + level.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 fn analyze(samples: &[f32], prev: &mut Vec<f32>) -> f32 {
     let n = samples.len();
     let mut re: Vec<f32> = samples
@@ -233,6 +234,135 @@ mod imp {
         }
         client.Stop()?;
         Ok(())
+    }
+}
+
+/// Linux: records the default output's monitor through libpulse-simple
+/// (PulseAudio, or PipeWire's pulse server), loaded only when needed.
+#[cfg(target_os = "linux")]
+mod imp {
+    use super::*;
+    use std::ffi::{c_char, c_int, c_void, CStr};
+    use std::time::Duration;
+
+    #[repr(C)]
+    struct SampleSpec {
+        format: c_int,
+        rate: u32,
+        channels: u8,
+    }
+
+    #[repr(C)]
+    struct BufferAttr {
+        maxlength: u32,
+        tlength: u32,
+        prebuf: u32,
+        minreq: u32,
+        fragsize: u32,
+    }
+
+    type New = unsafe extern "C" fn(
+        *const c_char,
+        *const c_char,
+        c_int,
+        *const c_char,
+        *const c_char,
+        *const SampleSpec,
+        *const c_void,
+        *const BufferAttr,
+        *mut c_int,
+    ) -> *mut c_void;
+    type Read = unsafe extern "C" fn(*mut c_void, *mut c_void, usize, *mut c_int) -> c_int;
+    type Free = unsafe extern "C" fn(*mut c_void);
+
+    const RATE: u32 = 44_100;
+    const CHANNELS: usize = 2;
+    const PA_SAMPLE_FLOAT32LE: c_int = 5;
+    const PA_STREAM_RECORD: c_int = 2;
+
+    fn load() -> Option<(New, Read, Free)> {
+        unsafe {
+            let lib = libc::dlopen(c"libpulse-simple.so.0".as_ptr(), libc::RTLD_NOW);
+            if lib.is_null() {
+                return None;
+            }
+            let sym = |n: &CStr| {
+                let p = libc::dlsym(lib, n.as_ptr());
+                (!p.is_null()).then_some(p)
+            };
+            Some((
+                std::mem::transmute::<*mut c_void, New>(sym(c"pa_simple_new")?),
+                std::mem::transmute::<*mut c_void, Read>(sym(c"pa_simple_read")?),
+                std::mem::transmute::<*mut c_void, Free>(sym(c"pa_simple_free")?),
+            ))
+        }
+    }
+
+    pub fn run(shared: Arc<Mutex<Shared>>, last_read: Arc<AtomicU64>, epoch: Instant) {
+        let Some((new, read, free)) = load() else {
+            crate::log::log("audio: libpulse-simple.so.0 not found (install libpulse0 / pipewire-pulse)");
+            return;
+        };
+        let wanted = || epoch.elapsed().as_millis() as u64 - last_read.load(Ordering::Relaxed) < 3000;
+        loop {
+            if !wanted() {
+                std::thread::sleep(Duration::from_millis(500));
+                continue;
+            }
+            let spec = SampleSpec { format: PA_SAMPLE_FLOAT32LE, rate: RATE, channels: CHANNELS as u8 };
+            // Small fragments: low latency for the bars.
+            let chunk = RATE as usize / 40;
+            let attr = BufferAttr {
+                maxlength: u32::MAX,
+                tlength: u32::MAX,
+                prebuf: u32::MAX,
+                minreq: u32::MAX,
+                fragsize: (chunk * CHANNELS * 4) as u32,
+            };
+            let mut err = 0;
+            let pa = unsafe {
+                new(
+                    std::ptr::null(),
+                    c"Breezedesk".as_ptr(),
+                    PA_STREAM_RECORD,
+                    c"@DEFAULT_MONITOR@".as_ptr(),
+                    c"visualizer".as_ptr(),
+                    &spec,
+                    std::ptr::null(),
+                    &attr,
+                    &mut err,
+                )
+            };
+            if pa.is_null() {
+                crate::log::log(format!("audio: cannot record the output monitor (error {err})"));
+                std::thread::sleep(Duration::from_secs(5));
+                continue;
+            }
+            let mut ring = vec![0f32; FFT_SIZE];
+            let mut pos = 0usize;
+            let mut mags = Vec::new();
+            let mut window = vec![0f32; FFT_SIZE];
+            let mut buf = vec![0f32; chunk * CHANNELS];
+            while wanted() {
+                if unsafe { read(pa, buf.as_mut_ptr().cast(), buf.len() * 4, &mut err) } < 0 {
+                    crate::log::log(format!("audio: read failed (error {err})"));
+                    break;
+                }
+                for frame in buf.chunks_exact(CHANNELS) {
+                    ring[pos] = frame.iter().sum::<f32>() / CHANNELS as f32;
+                    pos = (pos + 1) % FFT_SIZE;
+                }
+                for (i, w) in window.iter_mut().enumerate() {
+                    *w = ring[(pos + i) % FFT_SIZE];
+                }
+                let level = analyze(&window, &mut mags);
+                let mut s = shared.lock().unwrap();
+                s.mags.clone_from(&mags);
+                s.level = level;
+                s.rate = RATE as f32;
+            }
+            unsafe { free(pa) };
+        }
     }
 }
 

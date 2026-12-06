@@ -203,7 +203,75 @@ fn default_dir() -> PathBuf {
     if portable.exists() {
         return portable;
     }
+    #[cfg(not(windows))]
+    {
+        let config = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
+        if let Some(c) = config {
+            return c.join("breezedesk").join("widgets");
+        }
+    }
     std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join("Breezedesk").join("widgets")).unwrap_or(portable)
+}
+
+/// Linux: the running Breezedesk, controlled through `breezedesk --command`
+/// (there is no tray on GNOME without an extension, so the editor offers
+/// the same switches).
+#[cfg(not(windows))]
+mod control {
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    fn exe() -> PathBuf {
+        let here = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("breezedesk")));
+        here.filter(|p| p.exists()).unwrap_or_else(|| PathBuf::from("breezedesk"))
+    }
+
+    pub fn send(cmd: &str) -> Option<String> {
+        let out = std::process::Command::new(exe()).arg(format!("--{cmd}")).output().ok()?;
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    }
+
+    pub fn start(dir: &std::path::Path) {
+        use std::process::Stdio;
+        let _ = std::process::Command::new(exe()).arg(dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    }
+
+    /// Status of the running instance (None = not running), refreshed in the background.
+    #[derive(Clone, Default)]
+    pub struct Status(pub Arc<Mutex<Option<serde_json::Value>>>);
+
+    impl Status {
+        pub fn watch(ctx: eframe::egui::Context) -> Status {
+            let st = Status::default();
+            let s = st.clone();
+            std::thread::spawn(move || loop {
+                let v = send("status").and_then(|t| serde_json::from_str(&t).ok());
+                *s.0.lock().unwrap() = v;
+                ctx.request_repaint();
+                std::thread::sleep(Duration::from_secs(2));
+            });
+            st
+        }
+
+        pub fn get(&self) -> Option<serde_json::Value> {
+            self.0.lock().unwrap().clone()
+        }
+
+        /// Sends a command and refreshes right away.
+        pub fn run(&self, cmd: &str) {
+            let s = self.clone();
+            let cmd = cmd.to_string();
+            std::thread::spawn(move || {
+                send(&cmd);
+                std::thread::sleep(Duration::from_millis(150));
+                *s.0.lock().unwrap() = send("status").and_then(|t| serde_json::from_str(&t).ok());
+            });
+        }
+    }
 }
 
 fn open_external(path: &Path) {
@@ -225,6 +293,8 @@ struct Editor {
     status: String,
     confirm_delete: bool,
     new_var: String,
+    #[cfg(not(windows))]
+    control: Option<control::Status>,
 }
 
 impl Editor {
@@ -240,6 +310,8 @@ impl Editor {
             last_disk_check: Instant::now(),
             confirm_delete: false,
             new_var: String::new(),
+            #[cfg(not(windows))]
+            control: None,
         }
     }
 
@@ -587,6 +659,8 @@ impl eframe::App for Editor {
                     self.install_package();
                 }
             });
+            #[cfg(not(windows))]
+            self.control_bar(ui);
         });
         egui::Panel::bottom("status").show(root, |ui| {
             ui.label(&self.status);
@@ -733,6 +807,58 @@ impl eframe::App for Editor {
             if changed {
                 file.dirty = true;
                 self.last_change = Some(Instant::now());
+            }
+        });
+    }
+}
+
+#[cfg(not(windows))]
+impl Editor {
+    /// Second toolbar row: the switches of the tray menu.
+    fn control_bar(&mut self, ui: &mut egui::Ui) {
+        let ctrl = self.control.get_or_insert_with(|| control::Status::watch(ui.ctx().clone())).clone();
+        ui.horizontal(|ui| {
+            let Some(st) = ctrl.get() else {
+                ui.label(RichText::new("Breezedesk is not running.").weak());
+                if ui.button("Start Breezedesk").clicked() {
+                    control::start(&self.dir);
+                }
+                return;
+            };
+            let flag = |k: &str| st[k].as_bool().unwrap_or(false);
+            let version = st["version"].as_str().unwrap_or("");
+            ui.label(RichText::new(format!("Breezedesk {version} ({})", st["backend"].as_str().unwrap_or(""))).weak());
+            ui.separator();
+            if ui.button(if flag("hidden") { "Show widgets" } else { "Hide widgets" }).clicked() {
+                ctrl.run("toggle");
+            }
+            let toggle = |ui: &mut egui::Ui, key: &str, label: &str, cmd: &str| {
+                let mut on = flag(key);
+                if ui.checkbox(&mut on, label).changed() {
+                    ctrl.run(cmd);
+                }
+            };
+            toggle(ui, "locked", "Lock positions", "lock");
+            toggle(ui, "autostart", "Start on login", "autostart");
+            toggle(ui, "auto_update", "Automatic updates", "auto-update");
+            ui.separator();
+            match st["update"].as_str() {
+                Some(v) => {
+                    if ui.button(format!("Update to {v}")).clicked() {
+                        ctrl.run("update");
+                    }
+                }
+                None => {
+                    if ui.button("Check for updates").clicked() {
+                        ctrl.run("check-update");
+                    }
+                }
+            }
+            if ui.button("Open log").clicked() {
+                ctrl.run("log");
+            }
+            if ui.button("Quit Breezedesk").clicked() {
+                ctrl.run("quit");
             }
         });
     }

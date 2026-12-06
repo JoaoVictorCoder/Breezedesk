@@ -1,6 +1,6 @@
 # Breezedesk
 
-Lightweight desktop widgets for Windows, in the spirit of Rainmeter, written in Rust and built to use as little CPU and RAM as possible.
+Lightweight desktop widgets for **Windows and Linux** (KDE Plasma, GNOME, Hyprland, COSMIC and others), in the spirit of Rainmeter, written in Rust and built to use as little CPU and RAM as possible.
 
 **Website:** https://joaovictorcoder.github.io/Breezedesk/
 
@@ -24,16 +24,16 @@ Lightweight desktop widgets for Windows, in the spirit of Rainmeter, written in 
 - Hover effects, smooth animations, rotation, blur and acrylic backgrounds.
 - Snap to screen edges and to other widgets while dragging; lock positions; widgets left on a disconnected monitor come back.
 - Widgets reload automatically when you save their files.
-- A system tray icon, an option to start with Windows, and a log file.
+- A system tray icon, an option to start with Windows (or on login on Linux), and a log file.
 
 ## Why it is light
-- Talks to the Win32 API directly: no UI framework, no webview.
-- Each widget is a *layered* window (`UpdateLayeredWindow`) with per-pixel transparency.
-- Drawing is done in software (`tiny-skia`), and text with `fontdue` plus a glyph cache.
+- Talks to the system directly: the Win32 API on Windows, Wayland or X11 on Linux. No UI framework, no webview.
+- Each widget is a *layered* window (`UpdateLayeredWindow`) on Windows, and a layer-shell surface (Wayland) or an ARGB window (X11) on Linux, with per-pixel transparency.
+- Drawing is done in software (`tiny-skia`), and text with `ab_glyph` plus a glyph cache (fonts are read on demand, not loaded whole).
 - **Only what is used gets measured.** If no widget shows the GPU, the GPU is never queried. The audio, media and internet background threads only start when a widget needs them, and audio capture stops when nothing reads it.
 - System metrics are sampled at most once per second and shared by every widget.
 - Hidden widgets are not redrawn at all.
-- Downloads use WinHTTP, which is built into Windows, so no TLS library is bundled.
+- Downloads use WinHTTP (built into Windows) or `curl` on Linux, so no TLS library is bundled.
 
 ## Install
 Download **`Breezedesk-Setup.exe`** from the [latest release](https://github.com/JoaoVictorCoder/Breezedesk/releases/latest) and run it.
@@ -44,6 +44,36 @@ Download **`Breezedesk-Setup.exe`** from the [latest release](https://github.com
 - Some antivirus programs (e.g. Windows Defender's `Wacatac!ml`) can flag new, unsigned programs by mistake. The `!ml` means a machine-learning guess, not a known virus. The full source code is in this repository, and false positives can be reported to Microsoft at https://www.microsoft.com/en-us/wdsi/filesubmission.
 
 **Portable:** download `Breezedesk-X.Y.Z-portable.zip` instead, extract it anywhere and run `breezedesk.exe`. A `widgets` folder next to the `.exe` makes Breezedesk portable: it keeps everything in that folder.
+
+## Linux
+Download **`Breezedesk-linux-x86_64.tar.gz`** (or `-aarch64` for ARM) from the [latest release](https://github.com/JoaoVictorCoder/Breezedesk/releases/latest), then:
+```bash
+tar xzf Breezedesk-linux-x86_64.tar.gz
+sh breezedesk/install.sh
+```
+- It installs for your user only (no root): the program goes to `~/.local/share/breezedesk`, with `breezedesk` and `breezedesk-editor` in `~/.local/bin` and entries in the app menu. `.breeze` packages open with Breezedesk.
+- **Your widgets** live in `~/.config/breezedesk/widgets`. To uninstall: `sh ~/.local/share/breezedesk/install.sh --uninstall` (widgets are kept).
+- Needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later). Nothing else is required; `curl`, PipeWire/PulseAudio and `zenity` or `kdialog` are used when present.
+- Updates work like on Windows: the installed copy downloads the new archive, checks its SHA-256 and re-runs `install.sh`.
+
+| Desktop | How it works |
+|---|---|
+| **KDE Plasma** (Wayland or X11) | Widgets sit on the desktop layer; `blur`/`acrylic` use KWin's blur. Tray icon in the system tray. |
+| **Hyprland**, Sway, river, Niri... | Layer-shell surfaces (namespace `breezedesk`). For blur on Hyprland, add a layer rule for the `breezedesk` namespace (e.g. `layerrule = blur, breezedesk` plus `ignorezero`; the syntax depends on your Hyprland version). Tray icon in Waybar's `tray` module. Start it with `exec-once = breezedesk`. |
+| **COSMIC** | Layer-shell surfaces; tray icon in the panel's notification tray. |
+| **GNOME** | GNOME has no layer-shell, so widgets are X11 windows (through XWayland on Wayland sessions), kept below other windows on every workspace. GNOME has no tray: install the *AppIndicator and KStatusNotifierItem Support* extension, or use the editor's control bar and the commands below. |
+
+Breezedesk picks Wayland when the compositor supports layer-shell and X11 otherwise; `BREEZEDESK_BACKEND=x11` or `wayland` forces one. `BREEZEDESK_SCALE=1.5` overrides the scale on X11.
+
+**Commands** (talk to the running copy, handy for keyboard shortcuts):
+```bash
+breezedesk --toggle                # show/hide all widgets
+breezedesk --toggle-widget clock   # one widget
+breezedesk --reload --lock --editor --folder --check-update --status --quit
+```
+Right-clicking a widget with no right-click action opens the editor, which also has the tray menu's switches (show/hide, lock, start on login, updates, quit).
+
+On Linux, data comes from the usual places: `/proc` and `/sys` (CPU, RAM, battery, AMD GPU), `hwmon` sensors for temperatures (`sensor('/cpu-k10temp/0/temperature/1')`-style ids), NVML for NVIDIA GPUs, MPRIS for now playing, and PipeWire/PulseAudio for the visualizer. Fonts are found with fontconfig paths; Windows fonts named in widgets (Segoe UI, Consolas...) are replaced with similar free fonts.
 
 ## Updates
 Installed copies check GitHub for a new release 20 seconds after starting and then every 6 hours. A new version is downloaded, checked against its published SHA-256, installed silently, and Breezedesk restarts. You get a notification when this happens.
@@ -232,7 +262,10 @@ function clicked() breezedesk.set("count", (breezedesk.get("count") or 0) + 1) e
 | `src/locale.rs`, `src/lhm.rs`, `src/ping.rs` | Date language, LibreHardwareMonitor sensors, ping |
 | `editor/` | Breezedesk Editor (egui), a separate program: `breezedesk-editor.exe` |
 | `src/win.rs`, `src/tray.rs` | Windows, mouse, timers, auto-reload, blur, tray, settings |
+| `src/desk.rs`, `src/sysfont.rs` | Shared by both platforms: saved positions, frame cache, system fonts |
+| `src/linux/` | Linux: event loop, Wayland and X11 backends, tray (StatusNotifierItem), commands, settings |
 | `installer/breezedesk.nsi` | Windows installer (NSIS) |
+| `installer/linux/` | Linux `install.sh` and icon |
 | `scripts/` | Version picking and packaging (used by the workflows) |
 | `.github/workflows/` | CI on `dev`, releases on `main` |
 
@@ -240,7 +273,7 @@ function clicked() breezedesk.set("count", (breezedesk.get("count") or 0) + 1) e
 ### Branches and releases
 | Branch | What happens on push |
 |---|---|
-| `dev` | **CI** builds and tests. The installer and the portable zip are attached to the workflow run as an artifact (*Actions* → the run → *Artifacts*). Users are not affected, and these dev builds never update themselves. |
+| `dev` | **CI** builds and tests on Windows and Linux. The installer, the portable zip and the Linux archive are attached to the workflow run as an artifact (*Actions* → the run → *Artifacts*). Users are not affected, and these dev builds never update themselves. |
 | `main` | **Release**: builds, tests and publishes a GitHub release. Installed copies update to it automatically. |
 
 Day-to-day flow:
@@ -262,6 +295,8 @@ rustup target add x86_64-pc-windows-gnu
 cargo build --release --target x86_64-pc-windows-gnu
 scripts/package.sh 0.5.0        # → dist/ (installer, checksum, portable zip)
 ```
+
+On Linux: `cargo build --release`, then `scripts/package-linux.sh` makes `dist/Breezedesk-linux-<arch>.tar.gz`. Release builds for Linux are made on Ubuntu 22.04 so they run on older distributions too.
 
 ## License
 [MIT](LICENSE)

@@ -1,5 +1,6 @@
-//! "Now playing" from any app that talks to Windows media controls
-//! (Spotify, browsers, media players...). Runs in a background thread that is
+//! "Now playing" from any app that talks to the system media controls
+//! (Spotify, browsers, media players...): Windows media controls, or MPRIS
+//! on Linux. Runs in a background thread that is
 //! only started when a widget uses a `media_*` variable.
 
 use std::sync::{Arc, Mutex};
@@ -39,7 +40,7 @@ impl Media {
             return;
         }
         self.started = true;
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         {
             let shared = self.shared.clone();
             std::thread::spawn(move || imp::run(shared));
@@ -182,5 +183,162 @@ mod imp {
         let mut buf = vec![0u8; size as usize];
         reader.ReadBytes(&mut buf)?;
         Ok(decode_image(&buf))
+    }
+}
+
+/// Linux: MPRIS players on the session bus (org.mpris.MediaPlayer2.*).
+#[cfg(target_os = "linux")]
+mod imp {
+    use super::*;
+    use std::collections::HashMap;
+    use std::time::Duration;
+    use zbus::blocking::{fdo::DBusProxy, Connection, Proxy};
+    use zbus::zvariant::OwnedValue;
+
+    const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
+
+    pub fn run(shared: Arc<Mutex<Shared>>) {
+        loop {
+            match Connection::session() {
+                Ok(conn) => {
+                    let mut last_track = String::new();
+                    let mut cover_id = 0u64;
+                    loop {
+                        if let Err(e) = poll(&conn, &shared, &mut last_track, &mut cover_id) {
+                            crate::log::log(format!("media: {e}"));
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(1000));
+                    }
+                }
+                Err(e) => crate::log::log(format!("media: no D-Bus session ({e})")),
+            }
+            std::thread::sleep(Duration::from_secs(10));
+        }
+    }
+
+    fn player<'a>(conn: &Connection, name: &'a str) -> zbus::Result<Proxy<'a>> {
+        Proxy::new(conn, name, "/org/mpris/MediaPlayer2", PLAYER)
+    }
+
+    /// The player to show: the one playing, else a paused one, else any.
+    pub fn active_player(conn: &Connection) -> zbus::Result<Option<String>> {
+        let names = DBusProxy::new(conn)?.list_names()?;
+        let mut best: Option<(u8, String)> = None;
+        for n in names.iter().map(|n| n.to_string()).filter(|n| n.starts_with("org.mpris.MediaPlayer2.")) {
+            let status: String = player(conn, &n).and_then(|p| p.get_property("PlaybackStatus")).unwrap_or_default();
+            let rank = match status.as_str() {
+                "Playing" => 3,
+                "Paused" => 2,
+                _ => 1,
+            };
+            if best.as_ref().is_none_or(|(r, _)| rank > *r) {
+                best = Some((rank, n));
+            }
+        }
+        Ok(best.map(|(_, n)| n))
+    }
+
+    fn text(m: &HashMap<String, OwnedValue>, key: &str) -> String {
+        let Some(v) = m.get(key) else { return String::new() };
+        if let Ok(s) = String::try_from(v.try_clone().ok().unwrap_or_else(|| OwnedValue::from(0u8))) {
+            return s;
+        }
+        if let Ok(list) = Vec::<String>::try_from(v.try_clone().ok().unwrap_or_else(|| OwnedValue::from(0u8))) {
+            return list.join(", ");
+        }
+        String::new()
+    }
+
+    fn micros(m: &HashMap<String, OwnedValue>, key: &str) -> Option<f64> {
+        let v = m.get(key)?;
+        let n = i64::try_from(v)
+            .ok()
+            .or_else(|| u64::try_from(v).ok().map(|u| u as i64))
+            .or_else(|| f64::try_from(v).ok().map(|f| f as i64))?;
+        Some(n as f64 / 1e6)
+    }
+
+    fn poll(conn: &Connection, shared: &Arc<Mutex<Shared>>, last_track: &mut String, cover_id: &mut u64) -> zbus::Result<()> {
+        let Some(name) = active_player(conn)? else {
+            shared.lock().unwrap().info = MediaInfo::default();
+            last_track.clear();
+            return Ok(());
+        };
+        let p = player(conn, &name)?;
+        let meta: HashMap<String, OwnedValue> = p.get_property("Metadata").unwrap_or_default();
+        let status: String = p.get_property("PlaybackStatus").unwrap_or_default();
+        let position = p.get_property::<i64>("Position").map(|us| us as f64 / 1e6).unwrap_or(0.0);
+        let (title, artist, album) = (text(&meta, "xesam:title"), text(&meta, "xesam:artist"), text(&meta, "xesam:album"));
+        let art = text(&meta, "mpris:artUrl");
+
+        let track = format!("{title}\u{1}{artist}\u{1}{album}\u{1}{art}");
+        let changed = track != *last_track;
+        let mut cover = None;
+        if changed {
+            *last_track = track;
+            *cover_id += 1;
+            cover = read_cover(&art).map(Arc::new);
+        }
+        let mut s = shared.lock().unwrap();
+        s.info.active = true;
+        s.info.playing = status == "Playing";
+        s.info.title = title;
+        s.info.artist = artist;
+        s.info.album = album;
+        s.info.position = position.max(0.0);
+        s.info.duration = micros(&meta, "mpris:length").unwrap_or(0.0).max(0.0);
+        if changed {
+            s.info.cover = cover;
+            s.info.cover_id = *cover_id;
+        }
+        s.sampled = Some(Instant::now());
+        Ok(())
+    }
+
+    fn read_cover(url: &str) -> Option<Pixmap> {
+        let bytes = if let Some(path) = url.strip_prefix("file://") {
+            std::fs::read(percent_decode(path)).ok()?
+        } else if url.starts_with("http://") || url.starts_with("https://") {
+            crate::web::get_bytes(url).ok()?
+        } else {
+            return None;
+        };
+        decode_image(&bytes)
+    }
+
+    fn percent_decode(s: &str) -> String {
+        let b = s.as_bytes();
+        let mut out = Vec::with_capacity(b.len());
+        let mut i = 0;
+        while i < b.len() {
+            if b[i] == b'%' && i + 2 < b.len() {
+                if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                    out.push(v);
+                    i += 3;
+                    continue;
+                }
+            }
+            out.push(b[i]);
+            i += 1;
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    }
+
+    /// Sends a command (PlayPause, Next, Previous, Stop) to the active player.
+    pub fn command(method: &str) -> zbus::Result<()> {
+        let conn = Connection::session()?;
+        if let Some(name) = active_player(&conn)? {
+            player(&conn, &name)?.call_method(method, &())?;
+        }
+        Ok(())
+    }
+}
+
+/// Media keys on Linux: the command goes straight to the player.
+#[cfg(target_os = "linux")]
+pub fn player_command(method: &str) {
+    if let Err(e) = imp::command(method) {
+        crate::log::log(format!("media: {method}: {e}"));
     }
 }

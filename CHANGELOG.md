@@ -2,6 +2,22 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follows [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] - 2026-12-06
+### Added
+- **Linux version**, for KDE Plasma, GNOME, Hyprland, COSMIC and other desktops (`Breezedesk-linux-x86_64.tar.gz` / `-aarch64`, installed with `install.sh`, no root needed).
+  - Wayland compositors with layer-shell (KDE, Hyprland, Sway, COSMIC...) get layer surfaces on the desktop layer; GNOME and X11 sessions get ARGB X11 windows. Fractional scaling, KWin blur, click-through, dragging with snap, hover cursor.
+  - Tray icon (StatusNotifierItem), single instance and commands: `breezedesk --toggle`, `--toggle-widget NAME`, `--reload`, `--quit`...
+  - Data: CPU, RAM, disks, network, battery, AMD/NVIDIA GPUs, `hwmon` temperatures, now playing (MPRIS) with media controls, audio visualizer (PipeWire/PulseAudio).
+  - Start on login, notifications, automatic updates.
+  - Breezedesk Editor runs on Linux too, with a control bar (show/hide, lock, start on login, updates).
+- `os` variable (`'windows'` or `'linux'`).
+- `--help`, `--version`.
+
+### Changed
+- Text is drawn with `ab_glyph`: fonts are read on demand, so memory use is much lower with several fonts.
+- Fonts named in widgets are looked up among the installed system fonts (bold/italic faces too); Windows fonts fall back to similar free ones on Linux.
+- Top processes no longer count threads as processes.
+
 ## [0.7.0] - 2026-11-18
 ### Changed
 - **Plume is now called Breezedesk** (another project already used the name Plume).

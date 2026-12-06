@@ -4,7 +4,7 @@ use crate::config::{Align, ColorSpec, Element, Expr, Kind, Rgba};
 use crate::metrics::Metrics;
 use crate::web::Web;
 use crate::widget::{Ctx, ElState, Widget};
-use fontdue::{Font, FontSettings, Metrics as GlyphMetrics};
+use ab_glyph::{Font as _, FontVec, ScaleFont as _};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -26,9 +26,19 @@ const FALLBACKS: &[&str] = &[
     "/usr/share/fonts/truetype/freefont/FreeMono.ttf",
 ];
 
+/// Where a rasterized glyph goes, relative to the pen and the baseline
+/// (y up, like most font tools).
+pub struct GlyphMetrics {
+    xmin: i32,
+    ymin: i32,
+    width: usize,
+    height: usize,
+    advance_width: f32,
+}
+
 /// Loaded font + cache of already rasterized glyphs.
 pub struct FontEntry {
-    font: Font,
+    font: FontVec,
     glyphs: HashMap<(char, u32), (GlyphMetrics, Vec<u8>)>,
 }
 
@@ -41,33 +51,72 @@ pub struct Fonts {
     styles: HashMap<(String, bool, bool), (String, bool)>,
 }
 
+/// Fallback fonts: the fixed list, plus (outside Windows) installed fonts
+/// found by family name.
+fn fallbacks() -> &'static [String] {
+    static LIST: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| {
+        let mut v: Vec<String> = FALLBACKS.iter().map(|s| s.to_string()).collect();
+        if cfg!(not(windows)) {
+            v.extend(crate::sysfont::fallbacks());
+        }
+        v
+    })
+}
+
 impl Fonts {
+    /// Loads a font file ("path", or "path#index" for a font inside a collection).
     fn load(&mut self, path: &str) -> Option<&mut FontEntry> {
         self.map
             .entry(path.to_string())
             .or_insert_with(|| {
-                let bytes = std::fs::read(path).ok()?;
-                let font = Font::from_bytes(bytes, FontSettings::default()).ok()?;
+                let (file, index) = match path.rsplit_once('#') {
+                    Some((f, i)) if i.parse::<u32>().is_ok() => (f, i.parse().unwrap_or(0)),
+                    _ => (path, 0),
+                };
+                let bytes = std::fs::read(file).ok()?;
+                let font = FontVec::try_from_vec_and_index(bytes, index).ok()?;
                 Some(FontEntry { font, glyphs: HashMap::new() })
             })
             .as_mut()
     }
 
-    /// The font to use as "main" font: the requested one, or the first fallback that exists.
+    /// The font to use as "main" font: the requested one, an installed font
+    /// with that family name (or similar to that Windows font), or the first
+    /// fallback that exists.
     fn main(&mut self, path: &str) -> Option<String> {
-        std::iter::once(path)
-            .chain(FALLBACKS.iter().copied())
-            .find(|p| self.load(p).is_some())
-            .map(str::to_string)
+        if self.load(path).is_some() {
+            return Some(path.to_string());
+        }
+        if let Some(found) = self.resolved(path, false, false) {
+            return Some(found.0);
+        }
+        fallbacks().iter().find(|p| self.load(p).is_some()).cloned()
+    }
+
+    /// A font spec that is not a readable file, looked up among installed fonts.
+    fn resolved(&mut self, spec: &str, bold: bool, italic: bool) -> Option<(String, bool)> {
+        let key = (format!("?{spec}"), bold, italic);
+        if let Some(v) = self.styles.get(&key) {
+            return Some(v.clone()).filter(|v| !v.0.is_empty());
+        }
+        let found = crate::sysfont::resolve(spec, bold, italic).filter(|(k, _)| self.load(k).is_some());
+        self.styles.insert(key, found.clone().unwrap_or_default());
+        found
     }
 
     fn font_for(&mut self, main: &str, ch: char) -> Option<String> {
         if let Some(p) = self.pick.get(&(main.to_string(), ch)) {
             return p.clone();
         }
-        let has = |fonts: &mut Fonts, p: &str| fonts.load(p).is_some_and(|f| ch.is_whitespace() || f.font.lookup_glyph_index(ch) != 0);
+        let has = |fonts: &mut Fonts, p: &str| {
+            if !ch.is_whitespace() && !fonts.map.contains_key(p) && cfg!(not(windows)) && crate::sysfont::covers(p, ch) == Some(false) {
+                return false; // known not to have it: do not load it
+            }
+            fonts.load(p).is_some_and(|f| ch.is_whitespace() || f.font.glyph_id(ch).0 != 0)
+        };
         let found = std::iter::once(main)
-            .chain(FALLBACKS.iter().copied())
+            .chain(fallbacks().iter().map(String::as_str))
             .find(|p| has(self, p))
             .map(str::to_string)
             .or_else(|| Some(main.to_string()));
@@ -79,7 +128,7 @@ impl Fonts {
         let path = self.font_for(main, ch)?;
         let e = self.load(&path)?;
         let font = &e.font;
-        Some(e.glyphs.entry((ch, px.to_bits())).or_insert_with(|| font.rasterize(ch, px)))
+        Some(e.glyphs.entry((ch, px.to_bits())).or_insert_with(|| rasterize(font, ch, px)))
     }
 
     fn line_width(&mut self, main: &str, line: &str, px: f32) -> f32 {
@@ -90,6 +139,11 @@ impl Fonts {
     /// (segoeuib.ttf, arialbd.ttf, DejaVuSans-Bold.ttf...) when it exists.
     /// The flag says the bold must be synthesized.
     pub fn styled(&mut self, path: &str, bold: bool, italic: bool) -> Option<(String, bool)> {
+        if (bold || italic) && self.load(path).is_none() {
+            if let Some(v) = self.resolved(path, bold, italic) {
+                return Some(v);
+            }
+        }
         let main = self.main(path)?;
         if !bold && !italic {
             return Some((main, false));
@@ -122,9 +176,38 @@ impl Fonts {
 
     /// (ascent, line height) of the main font.
     fn line_metrics(&mut self, main: &str, px: f32) -> (f32, f32) {
-        let lm = self.load(main).and_then(|f| f.font.horizontal_line_metrics(px));
-        (lm.map_or(px, |l| l.ascent), lm.map_or(px * 1.2, |l| l.new_line_size))
+        let Some(e) = self.load(main) else { return (px, px * 1.2) };
+        let f = e.font.as_scaled(em_scale(&e.font, px));
+        (f.ascent(), f.ascent() - f.descent() + f.line_gap())
     }
+}
+
+/// `px` is the em size (what "font size" means everywhere).
+fn em_scale(font: &FontVec, px: f32) -> ab_glyph::PxScale {
+    let upem = font.units_per_em().unwrap_or(1000.0);
+    ab_glyph::PxScale::from(px * font.height_unscaled() / upem)
+}
+
+/// A glyph's coverage bitmap (one byte per pixel) and where it goes.
+fn rasterize(font: &FontVec, ch: char, px: f32) -> (GlyphMetrics, Vec<u8>) {
+    let scale = em_scale(font, px);
+    let id = font.glyph_id(ch);
+    let advance_width = font.as_scaled(scale).h_advance(id);
+    let empty = GlyphMetrics { xmin: 0, ymin: 0, width: 0, height: 0, advance_width };
+    let Some(og) = font.outline_glyph(id.with_scale_and_position(scale, ab_glyph::point(0.0, 0.0))) else {
+        return (empty, Vec::new());
+    };
+    let b = og.px_bounds();
+    let (width, height) = ((b.max.x - b.min.x).max(0.0) as usize, (b.max.y - b.min.y).max(0.0) as usize);
+    let mut cov = vec![0u8; width * height];
+    og.draw(|x, y, c| {
+        let (x, y) = (x as usize, y as usize);
+        if x < width && y < height {
+            cov[y * width + x] = (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+    });
+    let ymin = -(b.min.y as i32) - height as i32;
+    (GlyphMetrics { xmin: b.min.x as i32, ymin, width, height, advance_width }, cov)
 }
 
 // ----------------------------------------------------------------- images

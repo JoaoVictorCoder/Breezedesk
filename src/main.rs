@@ -1,10 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-// Off Windows only `--preview` exists, so the interactive parts are unused there.
-#![cfg_attr(not(windows), allow(dead_code))]
+// Elsewhere (macOS...) only `--preview` exists, so the interactive parts are unused there.
+#![cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 
 mod actions;
 mod audio;
 mod config;
+mod desk;
 mod expr;
 mod locale;
 mod lhm;
@@ -17,6 +18,7 @@ mod probe;
 mod render;
 mod script;
 mod snap;
+mod sysfont;
 #[cfg(windows)]
 mod tray;
 mod update;
@@ -24,6 +26,8 @@ mod web;
 mod widget;
 #[cfg(windows)]
 mod win;
+#[cfg(target_os = "linux")]
+mod linux;
 
 use std::path::{Path, PathBuf};
 
@@ -40,15 +44,43 @@ struct Args {
     dir: Option<PathBuf>,
     preview: bool,
     package: Option<PathBuf>,
+    /// Linux: a command for the running instance (`--toggle`, `--reload`...).
+    command: Option<String>,
 }
 
+const HELP: &str = "Breezedesk: lightweight desktop widgets.
+
+Usage: breezedesk [widgets-folder] [options]
+
+  --preview                 render each widget to preview-<name>.png and exit
+  --install-package FILE    install a .breeze widget package
+  --version                 print the version
+
+Linux, to control the running Breezedesk (also handy as keyboard shortcuts):
+  --show  --hide  --toggle  --toggle-widget NAME  --reload  --lock
+  --editor  --folder  --check-update  --status  --quit
+";
+
 fn args() -> Args {
-    let mut a = Args { dir: None, preview: false, package: None };
+    let mut a = Args { dir: None, preview: false, package: None, command: None };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--preview" => a.preview = true,
             "--install-package" => a.package = it.next().map(PathBuf::from),
+            "--help" | "-h" => {
+                print!("{HELP}");
+                std::process::exit(0);
+            }
+            "--version" | "-V" => {
+                println!("breezedesk {}", env!("CARGO_PKG_VERSION"));
+                std::process::exit(0);
+            }
+            "--toggle-widget" => a.command = it.next().map(|w| format!("toggle:{w}")),
+            "--show" | "--hide" | "--toggle" | "--reload" | "--lock" | "--editor" | "--folder" | "--examples" | "--log"
+            | "--autostart" | "--auto-update" | "--check-update" | "--update" | "--status" | "--quit" | "--exit" => {
+                a.command = Some(arg.trim_start_matches('-').to_string());
+            }
             _ if arg.starts_with("--") => {}
             _ if package::is_package(Path::new(&arg)) => {
                 a.package = Some(PathBuf::from(arg));
@@ -62,7 +94,8 @@ fn args() -> Args {
 /// Widgets folder:
 /// 1. the folder given on the command line;
 /// 2. `widgets\` next to the executable, if it exists (portable copy, zip);
-/// 3. `%APPDATA%\Breezedesk\widgets` (installed copy; survives updates).
+/// 3. `%APPDATA%\Breezedesk\widgets` (installed copy; survives updates), or
+///    `~/.config/breezedesk/widgets` on Linux.
 fn widgets_dir(arg: Option<PathBuf>) -> PathBuf {
     if let Some(dir) = arg {
         return dir;
@@ -71,13 +104,19 @@ fn widgets_dir(arg: Option<PathBuf>) -> PathBuf {
     if portable.exists() {
         return portable;
     }
-    let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) else { return portable };
-    let dir = appdata.join("Breezedesk").join("widgets");
-    // The project used to be called Plume: bring its widgets and settings over.
-    let old = appdata.join("Plume");
-    if !dir.exists() && old.join("widgets").exists() && !appdata.join("Breezedesk").exists() {
-        let _ = std::fs::rename(&old, appdata.join("Breezedesk"));
-    }
+    #[cfg(target_os = "linux")]
+    let dir = linux::sys::config_home().join("breezedesk").join("widgets");
+    #[cfg(not(target_os = "linux"))]
+    let dir = {
+        let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) else { return portable };
+        let dir = appdata.join("Breezedesk").join("widgets");
+        // The project used to be called Plume: bring its widgets and settings over.
+        let old = appdata.join("Plume");
+        if !dir.exists() && old.join("widgets").exists() && !appdata.join("Breezedesk").exists() {
+            let _ = std::fs::rename(&old, appdata.join("Breezedesk"));
+        }
+        dir
+    };
     if !dir.exists() {
         // First run: write the examples.
         install_examples(&dir);
@@ -185,10 +224,29 @@ fn message(text: &str, ask: bool) -> bool {
     unsafe { MessageBoxW(std::ptr::null_mut(), t.as_ptr(), c.as_ptr(), flags) == IDYES }
 }
 
+/// Linux: a dialog through zenity or kdialog when there is one, else the terminal.
 #[cfg(not(windows))]
 fn message(text: &str, ask: bool) -> bool {
+    use std::process::Command;
+    let tools: [(&str, Vec<&str>); 2] = [
+        ("zenity", if ask { vec!["--question", "--no-wrap", "--title=Breezedesk", "--text"] } else { vec!["--warning", "--no-wrap", "--title=Breezedesk", "--text"] }),
+        ("kdialog", if ask { vec!["--title", "Breezedesk", "--yesno"] } else { vec!["--title", "Breezedesk", "--sorry"] }),
+    ];
+    let graphical = std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_some();
+    if graphical {
+        for (tool, args) in tools {
+            if let Ok(st) = Command::new(tool).args(&args).arg(text).status() {
+                return st.success();
+            }
+        }
+    }
     eprintln!("{text}");
-    ask
+    if !ask {
+        return false;
+    }
+    eprint!("[y/N] ");
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line).is_ok() && line.trim().eq_ignore_ascii_case("y")
 }
 
 /// True if Breezedesk is already running (it will reload the widgets by itself).
@@ -200,13 +258,31 @@ fn breezedesk_running() -> bool {
     !unsafe { FindWindowW(class.as_ptr(), title.as_ptr()) }.is_null()
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn breezedesk_running() -> bool {
+    linux::running()
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn breezedesk_running() -> bool {
     true
 }
 
 fn main() {
     let a = args();
+    #[cfg(target_os = "linux")]
+    if let Some(cmd) = &a.command {
+        match linux::command(cmd) {
+            Ok(answer) => {
+                println!("{answer}");
+                return;
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+    }
     let dir = widgets_dir(a.dir);
     if a.preview {
         preview(&dir);
@@ -219,6 +295,8 @@ fn main() {
     }
     #[cfg(windows)]
     win::run(dir);
-    #[cfg(not(windows))]
-    eprintln!("Widgets only run on Windows. Use --preview to render PNGs.");
+    #[cfg(target_os = "linux")]
+    linux::run(dir);
+    #[cfg(not(any(windows, target_os = "linux")))]
+    eprintln!("Widgets only run on Windows and Linux. Use --preview to render PNGs.");
 }
