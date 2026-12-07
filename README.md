@@ -41,6 +41,7 @@ Download **`Breezedesk-Setup.exe`** from the [latest release](https://github.com
 - It adds a Start menu shortcut and an entry in *Apps & features* to uninstall it.
 - **Your widgets** live in `%APPDATA%\Breezedesk\widgets`. Installs and updates never touch them, and the uninstaller asks before deleting them.
 - Windows may show a SmartScreen warning because the program is not signed: click *More info* → *Run anyway*.
+- Code signing policy: see [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
 - Some antivirus programs (e.g. Windows Defender's `Wacatac!ml`) can flag new, unsigned programs by mistake. The `!ml` means a machine-learning guess, not a known virus. The full source code is in this repository, and false positives can be reported to Microsoft at https://www.microsoft.com/en-us/wdsi/filesubmission.
 
 **Portable:** download `Breezedesk-X.Y.Z-portable.zip` instead, extract it anywhere and run `breezedesk.exe`. A `widgets` folder next to the `.exe` makes Breezedesk portable: it keeps everything in that folder.

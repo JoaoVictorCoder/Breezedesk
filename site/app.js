@@ -91,6 +91,7 @@
     "footer.releases": "Versões",
     "footer.changes": "Novidades",
     "footer.docs": "Guia de widgets",
+    "footer.signing": "Política de assinatura de código",
     "version": "Versão",
   };
 
