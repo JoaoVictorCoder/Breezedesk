@@ -1,16 +1,15 @@
 name: Release
 
-# Every push to main becomes a GitHub release. Installed copies of Breezedesk
-# check the latest release and update themselves.
+# A release is made only when a version tag is pushed:
+#   git tag v0.8.0 && git push origin v0.8.0
+# Installed copies of Breezedesk check the latest release and update themselves,
+# so releasing less often lets each build gain reputation with SmartScreen and
+# antivirus programs instead of starting from zero every few hours.
+# "Run workflow" (workflow_dispatch) still works and picks the next version
+# with scripts/next-version.sh.
 on:
   push:
-    branches: [main]
-    # Changes to the website, docs or workflows alone don't make a release.
-    paths-ignore:
-      - "site/**"
-      - "**.md"
-      - "preview.png"
-      - ".github/**"
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
 
 permissions:
@@ -30,7 +29,13 @@ jobs:
         with:
           fetch-depth: 0 # tags are needed to pick the next version
       - id: pick
-        run: scripts/next-version.sh >> "$GITHUB_OUTPUT"
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            scripts/next-version.sh >> "$GITHUB_OUTPUT"
+          fi
 
   # Built with the Microsoft toolchain (MSVC) on Windows: antivirus programs
   # trust those executables more than MinGW cross-compiled ones.

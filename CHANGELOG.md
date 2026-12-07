@@ -2,6 +2,10 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+### Changed
+- Releases are no longer made on every push to `main`: a release is published only when a version tag (`vX.Y.Z`) is pushed, or when the Release workflow is run by hand. Fewer, longer-lived builds can build up reputation with Windows SmartScreen and antivirus programs.
+
 ## [0.7.0] - 2026-11-18
 ### Changed
 - **Plume is now called Breezedesk** (another project already used the name Plume).
