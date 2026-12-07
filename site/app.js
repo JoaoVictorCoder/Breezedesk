@@ -108,15 +108,13 @@
     nodes.forEach((n) => { const v = dict[n.dataset.i18n]; if (v) n.innerHTML = v; });
     document.documentElement.lang = lang === "pt" ? "pt-BR" : "en";
     document.querySelectorAll(".lang button").forEach((b) => b.classList.toggle("on", b.dataset.lang === lang));
+    try { localStorage.setItem("breezedesk-lang", lang); } catch (e) { /* storage unavailable */ }
     showVersion();
     tick();
     renderPlayground();
   }
 
-  document.querySelectorAll(".lang button").forEach((b) => b.addEventListener("click", () => {
-    setLang(b.dataset.lang);
-    try { localStorage.setItem("breezedesk-lang-choice", lang); } catch (e) { /* storage unavailable */ }
-  }));
+  document.querySelectorAll(".lang button").forEach((b) => b.addEventListener("click", () => setLang(b.dataset.lang)));
 
   // ------------------------------------------------------------ version
   let version = null;
@@ -269,7 +267,7 @@
 
   // ------------------------------------------------------------ start
   let saved = null;
-  // English by default; Portuguese only when the visitor picks it with the PT button.
-  try { saved = localStorage.getItem("breezedesk-lang-choice"); } catch (e) { /* storage unavailable */ }
-  setLang(saved || "en");
+  try { saved = localStorage.getItem("breezedesk-lang"); } catch (e) { /* storage unavailable */ }
+  const browserPt = (navigator.language || "").toLowerCase().startsWith("pt");
+  setLang(saved || (browserPt ? "pt" : "en"));
 })();
