@@ -10,36 +10,34 @@
     "nav.faq": "Dúvidas",
     "cta.short": "Baixar",
     "cta.download": "Baixar para Windows",
-    "cta.why": "Por que o Breezedesk?",
+    "cta.why": "Por que o Breezedesk",
     "hero.pill": "Grátis e open source · Windows 10 e 11",
-    "hero.h1a": "Sua área de trabalho,",
-    "hero.h1b": "viva.",
-    "hero.lead": "Widgets bonitos para o Windows que quase não pesam no seu PC. Relógio, uso do sistema, música, clima, notícias e mais, prontos em um clique e grátis para sempre.",
+    "hero.h1a": "Widgets para a área de trabalho do Windows",
+    "hero.h1b": "que seus jogos nem percebem",
+    "hero.lead": "Relógio, uso do sistema, música, clima e notícias na sua área de trabalho. Cada widget é desenhado em menos de meio milissegundo e depois dorme até o próximo segundo.",
     "trust.admin": "Não pede administrador",
-    "trust.updates": "Se atualiza sozinho",
-    "trust.ads": "Sem anúncios nem rastreamento",
     "stats.draw": "para desenhar um widget",
     "stats.size": "o programa inteiro",
     "stats.ready": "widgets prontos para usar",
     "stats.ads": "anúncios, contas ou rastreamento",
-    "why.kicker": "Por que as pessoas usam o Breezedesk",
+    "why.kicker": "Por que o Breezedesk",
     "why.title": "Quatro motivos para colocar na sua área de trabalho",
-    "why.light.t": "Leve como uma pena",
+    "why.light.t": "Seus jogos ficam com o PC inteiro",
     "why.light.p": "Seus jogos e programas continuam com o computador só para eles. O Breezedesk desenha um widget em menos de meio milissegundo e dorme até o próximo segundo.",
     "why.light.1": "Programa nativo feito em Rust: sem navegador embutido, sem .NET",
     "why.light.2": "Sensores que você não mostra nunca são lidos",
     "why.light.3": "Widgets escondidos e telas que não mudaram não custam nada",
-    "why.pretty.t": "Bonito desde o primeiro minuto",
+    "why.pretty.t": "Dez widgets prontos para usar",
     "why.pretty.p": "Dez widgets caprichados já vêm junto. Ligue pelo ícone da bandeja e pronto.",
     "why.pretty.1": "Fundos de vidro (acrílico) e desfoque, animações suaves",
     "why.pretty.2": "Nítido em telas 4K e com escala de 125%/150%",
     "why.pretty.3": "Datas no seu idioma, automaticamente",
-    "why.easy.t": "Do seu jeito, sem programar",
+    "why.easy.t": "Mude tudo sem programar",
     "why.easy.p": "Mude cores, textos e tamanhos no Breezedesk Editor e veja a área de trabalho mudar enquanto você arrasta os valores.",
     "why.easy.1": "Editor visual com seletor de cores e prévia ao vivo",
     "why.easy.2": "Compartilhe widgets em um arquivo .breeze e instale com dois cliques",
     "why.easy.3": "Quem quer mais tem fórmulas e scripts LuaJIT",
-    "why.safe.t": "Seguro, privado e seu",
+    "why.safe.t": "Sem conta, sem anúncios, sem rastreamento",
     "why.safe.p": "Sem conta, sem anúncios, sem coleta de dados. O código é aberto para qualquer pessoa ler.",
     "why.safe.1": "Open source com licença MIT",
     "why.safe.2": "Atualizações conferidas (SHA-256) antes de instalar",
@@ -52,7 +50,7 @@
     "show.music.p": "Veja o que está tocando no Spotify, no navegador ou em qualquer player, com a capa do álbum, botões e um visualizador que dança com o som.",
     "show.info.t": "Clima, notícias e seu calendário",
     "show.info.p": "O clima da sua cidade ao vivo, manchetes de qualquer site de notícias e um calendário no seu idioma. Clique numa manchete para ler.",
-    "show.editor.t": "Um editor feito para gente",
+    "show.editor.t": "Um editor visual com prévia ao vivo",
     "show.editor.p": "Ligue e desligue widgets, escolha cores, arraste números. Com o salvamento automático, cada mudança aparece na hora na sua área de trabalho.",
     "try.kicker": "Experimente aqui mesmo",
     "try.title": "Do seu jeito em segundos",
@@ -63,7 +61,7 @@
     "try.ring": "Mostrar um anel",
     "try.hot": "Vermelho acima de 80%",
     "try.load": "Simular uso da CPU",
-    "try.hint": "Arraste acima de 80% para ver a cor mudar.",
+    "try.hint": "Arraste acima de 80% para ver a cor mudar",
     "steps.title": "Funcionando em um minuto",
     "steps.1.t": "Baixe",
     "steps.1.p": "Rode o instalador. Sem administrador, sem conta.",
@@ -84,8 +82,8 @@
     "faq.5.a": "Não diretamente: o Breezedesk tem o próprio formato, mais simples. A maioria das skins é rápida de refazer com o editor ou um arquivo de texto curto.",
     "faq.6.q": "Como desinstalo?",
     "faq.6.a": "Configurações do Windows → Aplicativos → Aplicativos instalados → Breezedesk → Desinstalar. Ele pergunta antes de apagar seus widgets.",
-    "final.title": "Dê um respiro para a sua área de trabalho.",
-    "final.sub": "Grátis, open source e pronto em um minuto.",
+    "final.title": "Dê um respiro para a sua área de trabalho",
+    "final.sub": "Grátis e open source, pronto em um minuto",
     "final.portable": "Versão portátil e notas da versão",
     "footer.mit": "Licença MIT",
     "footer.by": "feito por",
@@ -160,15 +158,15 @@
     ctx.clearRect(0, 0, w, h);
     const step = w / (hist.length - 1);
     const hot = hist[hist.length - 1] > 80;
-    const color = hot ? "#FF453A" : "#5AC8FA";
+    const color = hot ? "#e5484d" : "#5ac8fa";
     ctx.beginPath();
     hist.forEach((v, i) => { const x = i * step, y = h - (v / 100) * h; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
     ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
-    ctx.fillStyle = hot ? "rgba(255,69,58,.22)" : "rgba(90,200,250,.22)";
+    ctx.fillStyle = hot ? "rgba(229,72,77,.2)" : "rgba(90,200,250,.18)";
     ctx.fill();
     ctx.beginPath();
     hist.forEach((v, i) => { const x = i * step, y = h - (v / 100) * h; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
-    ctx.strokeStyle = color; ctx.lineWidth = 2.5; ctx.lineJoin = "round"; ctx.stroke();
+    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.stroke();
     if (valEl) valEl.textContent = Math.round(hist[hist.length - 1]) + "%";
   }
   drawCpu();
@@ -256,14 +254,6 @@
   window.addEventListener("scroll", onScroll, { passive: true });
   onScroll();
 
-  if ("IntersectionObserver" in window && !reduce) {
-    const items = document.querySelectorAll(".reason, .showcase .row, .steps li, .playground, .final-card, .stats");
-    items.forEach((el) => el.classList.add("reveal"));
-    const io = new IntersectionObserver((entries) => {
-      entries.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } });
-    }, { threshold: 0.12 });
-    items.forEach((el) => io.observe(el));
-  }
 
   // ------------------------------------------------------------ start
   let saved = null;
