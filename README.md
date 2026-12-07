@@ -1,8 +1,15 @@
 # Breezedesk
 
+[![Latest release](https://img.shields.io/github/v/release/JoaoVictorCoder/Breezedesk)](https://github.com/JoaoVictorCoder/Breezedesk/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/JoaoVictorCoder/Breezedesk/blob/main/LICENSE)
+[![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6.svg)](https://github.com/JoaoVictorCoder/Breezedesk/releases/latest)
+[![Made with Rust](https://img.shields.io/badge/Made%20with-Rust-orange.svg)](https://www.rust-lang.org/)
+
 Lightweight desktop widgets for Windows, in the spirit of Rainmeter, written in Rust and built to use as little CPU and RAM as possible.
 
-**Website:** https://joaovictorcoder.github.io/Breezedesk/
+**~3.5 MB · draws a widget in under 0.5 ms · no ads, no account, no tracking · free and open source.**
+
+**Website:** https://joaovictorcoder.github.io/Breezedesk/ — **Download:** [Breezedesk-Setup.exe](https://github.com/JoaoVictorCoder/Breezedesk/releases/latest)
 
 > Breezedesk was called **Plume** until version 0.6. Installed copies update and move their widgets and settings automatically; `.plume` packages and `plume.*` in Lua scripts keep working.
 
