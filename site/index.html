@@ -10,12 +10,12 @@
   <meta property="og:image" content="https://joaovictorcoder.github.io/Breezedesk/img/preview.png">
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="theme-color" content="#0a0c14">
+  <meta name="theme-color" content="#0b0d14">
   <link rel="canonical" href="https://joaovictorcoder.github.io/Breezedesk/">
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -35,7 +35,7 @@
       <a class="gh" href="https://github.com/JoaoVictorCoder/Breezedesk" aria-label="GitHub">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.8.1-.8.1-.8 1.2.1 1.9 1.3 1.9 1.3 1.1 1.9 2.9 1.3 3.6 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.3-3.2-.2-.3-.6-1.6.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.6 18.3 5 18.3 5c.7 1.6.3 2.9.1 3.2.8.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5Z"/></svg>
       </a>
-      <a class="btn small primary" href="https://github.com/JoaoVictorCoder/Breezedesk/releases/latest/download/Breezedesk-Setup.exe" data-i18n="cta.short">Download</a>
+      <a class="btn small" href="https://github.com/JoaoVictorCoder/Breezedesk/releases/latest/download/Breezedesk-Setup.exe" data-i18n="cta.short">Download</a>
     </div>
   </header>
 
@@ -43,41 +43,35 @@
     <!-- HERO -->
     <section class="hero">
       <div class="hero-copy">
-        <p class="pill"><span class="dot"></span><span data-i18n="hero.pill">Free &amp; open source · Windows 10 and 11</span></p>
-        <h1><span data-i18n="hero.h1a">Your desktop,</span><br><span class="grad" data-i18n="hero.h1b">alive.</span></h1>
-        <p class="lead" data-i18n="hero.lead">Beautiful widgets for Windows that barely touch your PC. Clock, system stats, music, weather, news and more, ready in one click and free forever.</p>
+        <h1><span data-i18n="hero.h1a">Desktop widgets for Windows</span> <span class="h1b" data-i18n="hero.h1b">that your games won't notice</span></h1>
+        <p class="lead" data-i18n="hero.lead">A clock, system stats, music, weather and news on your desktop. Each widget draws in under half a millisecond, then sleeps until the next second.</p>
         <div class="cta">
           <a class="btn primary big" href="https://github.com/JoaoVictorCoder/Breezedesk/releases/latest/download/Breezedesk-Setup.exe">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
             <span data-i18n="cta.download">Download for Windows</span>
           </a>
-          <a class="btn ghost big" href="#why" data-i18n="cta.why">Why Breezedesk?</a>
+          <a class="btn big" href="#why" data-i18n="cta.why">Why Breezedesk</a>
         </div>
-        <ul class="trust">
-          <li data-i18n="trust.admin">No admin rights</li>
-          <li data-i18n="trust.updates">Updates itself</li>
-          <li data-i18n="trust.ads">No ads, no tracking</li>
-        </ul>
-        <p class="version"><span id="version"></span></p>
+        <p class="meta"><span data-i18n="hero.pill">Free and open source · Windows 10 and 11</span> · <span data-i18n="trust.admin">No admin rights</span><span id="version"></span></p>
       </div>
 
       <div class="desk-wrap" aria-label="Example desktop with Breezedesk widgets">
-        <div class="desk" id="desk">
-          <div class="w live-clock float f1" style="--x:3%; --y:5%; --w:30%">
+        <div class="desk sky" id="desk">
+          <div class="w live-clock " style="--x:3%; --y:5%; --w:30%">
             <div class="lc-time" id="lc-time">12:00</div>
             <div class="lc-date" id="lc-date">Monday</div>
           </div>
-          <div class="w live-cpu float f2" style="--x:3%; --y:39%; --w:30%">
+          <div class="w live-cpu" style="--x:3%; --y:39%; --w:30%">
             <div class="lcpu-head"><span>CPU</span><span id="lcpu-val">12%</span></div>
             <canvas id="lcpu" width="300" height="90"></canvas>
             <div class="lcpu-row"><span>RAM</span><span>7.4 / 16 GB</span></div>
             <div class="bar"><i style="width:46%"></i></div>
           </div>
-          <img class="w float f3" src="img/analog-clock.png" alt="" style="--x:36%; --y:5%; --w:19%">
-          <img class="w float f4" src="img/media.png" alt="" style="--x:58%; --y:5%; --w:38%">
-          <img class="w float f5" src="img/gauges.png" alt="" style="--x:36%; --y:44%; --w:30%">
-          <img class="w float f6" src="img/weather.png" alt="" style="--x:69%; --y:38%; --w:27%">
-          <img class="w float f1" src="img/launcher.png" alt="" style="--x:36%; --y:72%; --w:33%">
+          <img class="w" src="img/analog-clock.png" alt="" style="--x:36%; --y:5%; --w:19%">
+          <img class="w" src="img/media.png" alt="" style="--x:58%; --y:5%; --w:38%">
+          <img class="w" src="img/gauges.png" alt="" style="--x:36%; --y:44%; --w:30%">
+          <img class="w" src="img/weather.png" alt="" style="--x:69%; --y:38%; --w:27%">
+          <img class="w" src="img/launcher.png" alt="" style="--x:36%; --y:72%; --w:33%">
           <div class="taskbar"><span></span><span></span><span class="on"></span><span></span><span></span><b id="tb-clock">12:00</b></div>
         </div>
       </div>
@@ -93,13 +87,14 @@
 
     <!-- WHY -->
     <section id="why" class="section">
-      <p class="kicker" data-i18n="why.kicker">Why people switch to Breezedesk</p>
+      <p class="kicker" data-i18n="why.kicker">Why Breezedesk</p>
       <h2 data-i18n="why.title">Four reasons to put it on your desktop</h2>
       <div class="reasons">
         <article class="reason">
-          <div class="r-icon blue"><svg viewBox="0 0 24 24"><path d="M20 4C10 4 5 10 5 19M5 19c5-1 9-4 11-9M9 15l-5 5"/></svg></div>
-          <h3 data-i18n="why.light.t">Light as a feather</h3>
+          <div>
+          <h3 data-i18n="why.light.t">Your games keep the whole PC</h3>
           <p data-i18n="why.light.p">Your games and apps keep the computer to themselves. Breezedesk draws a widget in under half a millisecond and then sleeps until the next second.</p>
+          </div>
           <ul>
             <li data-i18n="why.light.1">Native app written in Rust: no browser engine, no .NET</li>
             <li data-i18n="why.light.2">Sensors you don't show are never read</li>
@@ -107,9 +102,10 @@
           </ul>
         </article>
         <article class="reason">
-          <div class="r-icon violet"><svg viewBox="0 0 24 24"><path d="M12 3l2.5 5.5L20 11l-5.5 2.5L12 19l-2.5-5.5L4 11l5.5-2.5Z"/></svg></div>
-          <h3 data-i18n="why.pretty.t">Beautiful from the first minute</h3>
+          <div>
+          <h3 data-i18n="why.pretty.t">Ten widgets ready out of the box</h3>
           <p data-i18n="why.pretty.p">Ten polished widgets come in the box. Turn them on from the tray icon and you're done.</p>
+          </div>
           <ul>
             <li data-i18n="why.pretty.1">Glass (acrylic) and blur backgrounds, smooth animations</li>
             <li data-i18n="why.pretty.2">Sharp on 4K screens and 125%/150% scaling</li>
@@ -117,9 +113,10 @@
           </ul>
         </article>
         <article class="reason">
-          <div class="r-icon pink"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4"/></svg></div>
-          <h3 data-i18n="why.easy.t">Make it yours, no code needed</h3>
+          <div>
+          <h3 data-i18n="why.easy.t">Change anything without code</h3>
           <p data-i18n="why.easy.p">Change colors, texts and sizes in Breezedesk Editor and watch your desktop update as you drag the values.</p>
+          </div>
           <ul>
             <li data-i18n="why.easy.1">Visual editor with color pickers and live preview</li>
             <li data-i18n="why.easy.2">Share widgets as one .breeze file, install with a double-click</li>
@@ -127,9 +124,10 @@
           </ul>
         </article>
         <article class="reason">
-          <div class="r-icon green"><svg viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.5 3 8 7 9 4-1 7-4.5 7-9V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg></div>
-          <h3 data-i18n="why.safe.t">Safe, private and yours</h3>
+          <div>
+          <h3 data-i18n="why.safe.t">No account, no ads, no tracking</h3>
           <p data-i18n="why.safe.p">No account, no ads, no data collection. The code is open for anyone to read.</p>
+          </div>
           <ul>
             <li data-i18n="why.safe.1">Open source under the MIT license</li>
             <li data-i18n="why.safe.2">Updates are verified (SHA-256) before installing</li>
@@ -179,7 +177,7 @@
 
       <div class="row reverse">
         <div class="row-text">
-          <h3 data-i18n="show.editor.t">An editor made for humans</h3>
+          <h3 data-i18n="show.editor.t">A visual editor with live preview</h3>
           <p data-i18n="show.editor.p">Turn widgets on and off, pick colors, drag numbers. With auto-save on, every change appears on your desktop instantly.</p>
         </div>
         <div class="row-media">
@@ -210,7 +208,7 @@
           <div class="range">
             <div class="range-head"><span data-i18n="try.load">Simulate CPU load</span><output id="pg-load-out">42%</output></div>
             <input id="pg-load" type="range" min="0" max="100" value="42" aria-label="CPU load">
-            <p class="pg-hint" data-i18n="try.hint">Drag above 80% to see the color change.</p>
+            <p class="pg-hint" data-i18n="try.hint">Drag above 80% to see the color change</p>
           </div>
           <div class="toggles">
             <label class="switch"><input id="pg-glass" type="checkbox" checked><i></i><span data-i18n="try.glass">Glass background</span></label>
@@ -218,7 +216,7 @@
             <label class="switch"><input id="pg-hot" type="checkbox" checked><i></i><span data-i18n="try.hot">Red when above 80%</span></label>
           </div>
         </div>
-        <div class="pg-stage">
+        <div class="pg-stage sky">
           <div class="pg-widget" id="pg-widget">
             <svg class="pg-ring" id="pg-ringsvg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" class="track"/><circle cx="32" cy="32" r="26" class="val" id="pg-arc"/></svg>
             <div>
@@ -235,9 +233,9 @@
     <section class="section">
       <h2 data-i18n="steps.title">Up and running in one minute</h2>
       <ol class="steps">
-        <li><b>1</b><h3 data-i18n="steps.1.t">Download</h3><p data-i18n="steps.1.p">Run the installer. No admin rights, no account.</p></li>
-        <li><b>2</b><h3 data-i18n="steps.2.t">Pick your widgets</h3><p data-i18n="steps.2.p">Right-click the feather in the tray and turn widgets on or off.</p></li>
-        <li><b>3</b><h3 data-i18n="steps.3.t">Make them yours</h3><p data-i18n="steps.3.p">Drag them anywhere. Open the editor to change colors and texts.</p></li>
+        <li><b>01</b><h3 data-i18n="steps.1.t">Download</h3><p data-i18n="steps.1.p">Run the installer. No admin rights, no account.</p></li>
+        <li><b>02</b><h3 data-i18n="steps.2.t">Pick your widgets</h3><p data-i18n="steps.2.p">Right-click the feather in the tray and turn widgets on or off.</p></li>
+        <li><b>03</b><h3 data-i18n="steps.3.t">Make them yours</h3><p data-i18n="steps.3.p">Drag them anywhere. Open the editor to change colors and texts.</p></li>
       </ol>
     </section>
 
@@ -255,9 +253,9 @@
     <!-- FINAL -->
     <section class="final">
       <div class="final-card">
-        <img src="img/logo.png" alt="" width="72" height="72">
-        <h2 data-i18n="final.title">Give your desktop a breeze.</h2>
-        <p data-i18n="final.sub">Free, open source and ready in a minute.</p>
+        <img src="img/logo.png" alt="" width="56" height="56">
+        <h2 data-i18n="final.title">Give your desktop a breeze</h2>
+        <p data-i18n="final.sub">Free and open source, ready in a minute</p>
         <a class="btn primary big" href="https://github.com/JoaoVictorCoder/Breezedesk/releases/latest/download/Breezedesk-Setup.exe">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
           <span data-i18n="cta.download">Download for Windows</span>
