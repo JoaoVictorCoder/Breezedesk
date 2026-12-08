@@ -1,0 +1,27 @@
+1
+00:00:00,000 --> 00:00:03,000
+Rainmeter-style widgets — without editing a single config file.
+
+2
+00:00:03,000 --> 00:00:10,000
+This is Breezedesk. Desktop widgets for Windows, written in Rust.
+
+3
+00:00:10,000 --> 00:00:22,000
+No INI files. Change anything in the visual editor — live.
+
+4
+00:00:22,000 --> 00:00:30,000
+The whole program is about 3.5 megabytes, and it draws a widget in under half a millisecond.
+
+5
+00:00:30,000 --> 00:00:40,000
+Clock, weather, music, CPU, GPU, news — ten widgets included.
+
+6
+00:00:40,000 --> 00:00:47,000
+The catch: it isn't code-signed yet, so SmartScreen will warn you. It's free and open source, though.
+
+7
+00:00:47,000 --> 00:00:53,000
+Send this to the friend who spends hours customizing their desktop.
