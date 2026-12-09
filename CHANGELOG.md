@@ -13,6 +13,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this p
   - **Add element** shows cards with a description of each element; new elements look good right away, go below the others, and the widget grows to fit them.
   - A short introduction on first start, a friendly page when there are no widgets yet, *Duplicate* for widgets and elements.
   - Advanced users: settings the editor does not know are still shown under *Advanced*, expressions still work in every field, *Show technical names* shows the `.toml` names, and *Open in a text editor* stays.
+- Much lower CPU use at rest: a widget is only drawn again when something it shows changed (each frame remembers the values it read; when they are all the same, the frame is skipped). Animation frames that would move a bar or ring by less than half a pixel are skipped too, and a frame is compared with the last one using a faster hash. With the example widgets, idle CPU went from about 4.5% to about 1% of one core.
 
 ## [0.8.0] - 2026-12-06
 ### Added
