@@ -18,4 +18,4 @@ Rules:
 - Mind behaviour per desktop: KDE Plasma, GNOME (no layer-shell), Hyprland, COSMIC, X11; Windows 10 vs 11 (acrylic is slow on some Windows 10 builds).
 - Don't run `cargo fmt` on whole files.
 
-Finish with `cargo test --workspace` and `cargo build --workspace`, and list which desktops/OSes your change affects and how Joao can test it by hand.
+Finish with `cargo test --workspace` and `cargo clippy --workspace`, and list which desktops/OSes your change affects and how Joao can test it by hand.

@@ -10,7 +10,7 @@ Repository: `JoaoVictorCoder/Breezedesk`. License MIT. Maintainer: Joao (JoaoVic
 ## Language
 - Code, comments, commit messages, README, CHANGELOG and PR descriptions are in **English**.
 - Talk to Joao in **Portuguese (pt-BR)**.
-- The website is bilingual (EN/PT): every user-facing string in `site/` needs both.
+- The website and the editor UI are bilingual (EN/PT): every user-facing string in `site/` and in the editor (`editor/src/i18n.rs`) needs both, in natural pt-BR.
 
 ## Layout
 Cargo workspace with two crates: the app (`.`) and the editor (`editor/`).
@@ -33,7 +33,7 @@ Cargo workspace with two crates: the app (`.`) and the editor (`editor/`).
 | `src/desk.rs`, `src/sysfont.rs`, `src/locale.rs`, `src/log.rs` | Shared desktop bits, system fonts, date language, log file |
 | `src/win.rs`, `src/tray.rs` | **Windows only**: layered windows, input, timers, blur, tray, settings |
 | `src/linux/` | **Linux only**: event loop (`mod.rs`), `wayland.rs` (layer-shell), `x11.rs` (ARGB windows, used on GNOME), `tray.rs` (StatusNotifierItem), `ipc.rs` (control socket), `sys.rs` |
-| `editor/src/main.rs` | Breezedesk Editor (egui/eframe, glow). Edits the TOML with `toml_edit`, keeping comments |
+| `editor/src/` | Breezedesk Editor (egui/eframe, glow), a separate exe. Edits the widget TOML with `toml_edit`, keeping comments. `main.rs`: app, undo/redo, dialogs, Linux control bar; `fields.rs`: friendly name, hint, group, control and default of every known key (defaults must match `src/config.rs`); `controls.rs`: the input controls; `templates.rs`: new-widget templates and new-element presets; `i18n.rs`: PT/EN strings |
 | `widgets/` | Bundled example widgets. `config::tests::examples_parse` parses all of them |
 | `installer/` | Windows NSIS installer, icon, manifest; `installer/linux/install.sh` |
 | `scripts/` | `next-version.sh`, `package.sh` (Windows), `package-linux.sh` |
@@ -46,6 +46,7 @@ Platform code is gated with `#[cfg(windows)]` / `#[cfg(target_os = "linux")]`. K
 ```bash
 cargo build --workspace                 # debug build, app + editor
 cargo test --workspace                  # all tests (runs on Linux and Windows)
+cargo clippy --workspace                # lints; keep it warning-free
 cargo build --release --workspace       # release build
 cargo run -- widgets --preview          # render each widget to ./preview-<name>.png and exit (works headless)
 cargo run -- widgets                    # run with the repo's example widgets
@@ -56,7 +57,7 @@ Useful env vars: `BREEZEDESK_DEV=1` at build time (dev build, never self-updates
 
 Windows cross-build from Linux (MinGW + NSIS) is described in README → Development → Building. Official releases are built with MSVC on Windows runners.
 
-Before you say a change is done: `cargo test --workspace` passes, and `cargo build --workspace` has no new warnings. If you touched platform code you cannot compile here (e.g. `win.rs` from Linux), say so explicitly; CI builds both.
+Before you say a change is done: `cargo test --workspace` passes, and `cargo clippy --workspace` has no warnings (it is clean today). If you touched platform code you cannot compile here (e.g. `win.rs` from Linux), say so explicitly; CI builds both.
 
 ## Conventions
 - **Do not run `cargo fmt` on whole files.** The code is not rustfmt-formatted (it uses long, compact lines); a global format would bury the real diff. Match the surrounding style by hand.
@@ -64,10 +65,12 @@ Before you say a change is done: `cargo test --workspace` passes, and `cargo bui
 - Comments explain *why* (antivirus heuristics, compositor quirks, compatibility), in plain English.
 - Small dependency footprint and low memory/CPU are product features ("why it is light"). Justify any new crate; prefer `default-features = false`. Release profile is `lto`, `codegen-units = 1`, `panic = "abort"`, `strip`.
 - Only measure what a widget uses (`metrics.rs` "wants"); no busy loops, no timers when nothing changes.
+- Frames are skipped when nothing a widget shows has changed: `render.rs` records every value a frame reads through expressions, and `desk.rs` hashes the other inputs (hover, opacity, graph history, media cover, today's date...). Anything new that changes the picture **without** going through an expression must be added to those frame inputs, or the widget will not redraw. Calling `lua()` from an expression disables skipping for that widget.
+- Editor UX: keep it simple for beginners but never remove customization. Every TOML key, expressions and raw text editing must stay reachable (unknown keys show under *Advanced*).
 - Widget format changes must stay backward compatible (old widgets, `.plume` packages and `plume.*` Lua still work). When adding or changing a widget key, update together:
   1. `src/config.rs` (+ a test or an example in `widgets/`)
   2. `src/render.rs` / `src/widget.rs`
-  3. the editor's key lists and defaults in `editor/src/main.rs`
+  3. the editor: the key's entry in `editor/src/fields.rs` (PT/EN name and hint, group, control, default) and, for a new element, its preset in `editor/src/templates.rs`
   4. README → Widget format
   5. `CHANGELOG.md` under the next version
 - New user-visible behaviour goes in `CHANGELOG.md` (Keep a Changelog format, SemVer).
