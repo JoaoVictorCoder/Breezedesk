@@ -181,7 +181,12 @@ fn move_to_deleted(dir: &Path, path: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(&bin)?;
     let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let secs = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let dest = bin.join(format!("{stem}-{secs}.toml"));
+    let mut dest = bin.join(format!("{stem}-{secs}.toml"));
+    let mut n = 2;
+    while dest.exists() {
+        dest = bin.join(format!("{stem}-{secs}-{n}.toml"));
+        n += 1;
+    }
     std::fs::rename(path, &dest).or_else(|_| std::fs::copy(path, &dest).and_then(|_| std::fs::remove_file(path)))
 }
 
@@ -283,8 +288,10 @@ struct Editor {
     last_change: Option<Instant>,
     last_disk_check: Instant,
     status: String,
-    /// Offer "Undo" in the status bar (after a delete).
+    /// Offer "Undo" in the status bar (right after a delete, until the next change).
     status_undo: bool,
+    /// File edited last, so its step goes on top when several files change at once.
+    last_edited: Option<PathBuf>,
     new_var: String,
     undo: Vec<Step>,
     redo: Vec<Step>,
@@ -305,6 +312,7 @@ impl Editor {
         let mut e = Editor {
             status: String::new(),
             status_undo: false,
+            last_edited: None,
             files: Vec::new(),
             selected: 0,
             dialog: if settings.welcomed { Dialog::None } else { Dialog::Welcome },
@@ -366,12 +374,15 @@ impl Editor {
     fn changed(&mut self) {
         if let Some(f) = self.files.get_mut(self.selected) {
             f.dirty = true;
+            self.last_edited = Some(f.path.clone());
         }
+        self.status_undo = false;
         self.last_change = Some(Instant::now());
     }
 
     /// Turns the edits made since the last call into undo steps.
     fn commit_undo(&mut self) {
+        let mut steps = Vec::new();
         for f in &self.files {
             if f.doc.is_none() {
                 continue;
@@ -379,8 +390,7 @@ impl Editor {
             let now = f.text();
             match self.baseline.get(&f.path) {
                 Some(before) if *before != now => {
-                    self.undo.push(Step { path: f.path.clone(), before: Some(before.clone()), after: Some(now.clone()) });
-                    self.redo.clear();
+                    steps.push(Step { path: f.path.clone(), before: Some(before.clone()), after: Some(now.clone()) });
                     self.baseline.insert(f.path.clone(), now);
                 }
                 Some(_) => {}
@@ -388,6 +398,13 @@ impl Editor {
                     self.baseline.insert(f.path.clone(), now);
                 }
             }
+        }
+        if !steps.is_empty() {
+            // The file edited last is undone first.
+            steps.sort_by_key(|s| Some(&s.path) == self.last_edited.as_ref());
+            self.undo.extend(steps);
+            self.redo.clear();
+            self.status_undo = false;
         }
         self.trim_undo();
     }
@@ -405,9 +422,13 @@ impl Editor {
     }
 
     /// Puts a file in a given state: new content, or deleted.
-    fn apply(&mut self, path: &Path, state: Option<&String>) {
+    fn apply(&mut self, path: &Path, state: Option<&String>) -> Result<(), String> {
         match state {
             Some(text) => {
+                let write_now = self.settings.auto_save || !self.files.iter().any(|f| f.path == path);
+                if write_now {
+                    std::fs::write(path, text).map_err(|e| e.to_string())?;
+                }
                 if let Some(f) = self.files.iter_mut().find(|f| f.path == path) {
                     match text.parse::<DocumentMut>() {
                         Ok(doc) => {
@@ -420,26 +441,24 @@ impl Editor {
                             f.error = Some(e.to_string());
                         }
                     }
-                    f.dirty = true;
-                    if self.settings.auto_save || f.doc.is_none() {
-                        let _ = std::fs::write(&f.path, text);
-                        f.dirty = false;
+                    // Not written yet (auto-save off): stays to be saved.
+                    f.dirty = !write_now;
+                    if write_now {
                         f.modified = std::fs::metadata(&f.path).and_then(|m| m.modified()).ok();
                     }
-                } else {
-                    let _ = std::fs::write(path, text);
                 }
                 self.baseline.insert(path.to_path_buf(), text.clone());
                 self.reload_list();
                 self.select_path(path);
             }
             None => {
-                let _ = move_to_deleted(&self.dir, path);
+                move_to_deleted(&self.dir, path).map_err(|e| e.to_string())?;
                 self.baseline.remove(path);
                 self.files.retain(|f| f.path != path);
                 self.reload_list();
             }
         }
+        Ok(())
     }
 
     fn undo(&mut self) {
@@ -448,9 +467,13 @@ impl Editor {
             self.status = t("Nada para desfazer.", "Nothing to undo.").into();
             return;
         };
-        self.apply(&step.path, step.before.as_ref());
-        self.status = t("Desfeito.", "Undone.").into();
         self.status_undo = false;
+        if let Err(e) = self.apply(&step.path, step.before.as_ref()) {
+            self.status = format!("{} {e}", t("Não foi possível desfazer:", "Could not undo:"));
+            self.undo.push(step);
+            return;
+        }
+        self.status = t("Desfeito.", "Undone.").into();
         self.redo.push(step);
     }
 
@@ -458,7 +481,11 @@ impl Editor {
         // Edits made since the undo replace what could be redone.
         self.commit_undo();
         let Some(step) = self.redo.pop() else { return };
-        self.apply(&step.path, step.after.as_ref());
+        if let Err(e) = self.apply(&step.path, step.after.as_ref()) {
+            self.status = format!("{} {e}", t("Não foi possível refazer:", "Could not redo:"));
+            self.redo.push(step);
+            return;
+        }
         self.status = t("Refeito.", "Redone.").into();
         self.undo.push(step);
     }
@@ -545,10 +572,18 @@ impl Editor {
         if ok != rfd::MessageDialogResult::Yes {
             return;
         }
+        self.commit_undo();
         self.status = match pkg.install(&self.dir) {
             Ok(n) => format!("{n} {}", t("arquivos instalados.", "files installed.")),
             Err(e) => format!("{} {e}", t("A instalação falhou:", "Installation failed:")),
         };
+        // Replaced widgets are read again: unsaved edits must not overwrite them.
+        for f in self.files.iter_mut() {
+            let name = f.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if conflicts.iter().any(|c| c.replace('\\', "/") == name) {
+                f.dirty = false;
+            }
+        }
         self.reload_list();
     }
 
@@ -659,6 +694,8 @@ fn edit_elements(ui: &mut egui::Ui, doc: &mut DocumentMut, o: &Opts, open: &mut 
                     let mut c = tables[i].clone();
                     if let Some(y) = c.get("y").and_then(|v| v.as_integer()) {
                         c["y"] = value(y + 10);
+                    } else if let Some(y) = c.get("y").and_then(|v| v.as_float()) {
+                        c["y"] = value(y + 10.0);
                     }
                     tables.insert(i + 1, c);
                     *open = Some(i + 1);
@@ -945,6 +982,7 @@ impl Editor {
                     };
                     if ui.selectable_label(i == self.selected, text).clicked() {
                         self.selected = i;
+                        self.status_undo = false;
                     }
                 });
             }
@@ -1110,7 +1148,9 @@ impl Editor {
         });
         if changed {
             file.dirty = true;
+            self.last_edited = Some(file.path.clone());
             self.last_change = Some(Instant::now());
+            self.status_undo = false;
         }
         if open_add {
             self.dialog = Dialog::AddElement;

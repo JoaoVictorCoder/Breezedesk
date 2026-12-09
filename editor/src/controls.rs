@@ -47,16 +47,23 @@ fn num(v: &Value) -> Option<f64> {
 
 /// A number typed as text stays a number in the file.
 fn expr_value(text: &str) -> Value {
-    let s = text.trim();
+    let s = text;
     // Only real numbers: "inf" or "nan" could be variable names.
     if !s.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '+' | '.')) {
         return text.into();
     }
-    if let Ok(i) = s.parse::<i64>() {
-        return i.into();
+    // Converted only when the number reads back exactly as typed, so typing
+    // "100 - cpu" or "0.5" is not cut short on the way ("100 " → 100, "0." → 0.0).
+    if let Ok(i) = text.parse::<i64>() {
+        if i.to_string() == text {
+            return i.into();
+        }
     }
-    if let Ok(f) = s.parse::<f64>().map_err(|_| ()).and_then(|f| if f.is_finite() { Ok(f) } else { Err(()) }) {
-        return f.into();
+    if let Ok(f) = text.parse::<f64>() {
+        let v = Value::from(f);
+        if f.is_finite() && v.to_string().trim() == text {
+            return v;
+        }
     }
     text.into()
 }
@@ -430,6 +437,9 @@ fn action(ui: &mut egui::Ui, current: &str, o: &Opts) -> Option<Edit> {
     let mut text = current.to_string();
     let mut changed = false;
     let mut remove = false;
+    // "Custom" chosen: keep the text field visible even for a preset action.
+    let custom_id = ui.scope_id().with("custom-action");
+    let mut custom = ui.data(|d| d.get_temp::<bool>(custom_id)).unwrap_or(false);
     let is_site = text.starts_with("http://") || text.starts_with("https://");
     let shown = if text.is_empty() {
         t("Nada", "Nothing")
@@ -442,36 +452,38 @@ fn action(ui: &mut egui::Ui, current: &str, o: &Opts) -> Option<Edit> {
     };
     ui.horizontal(|ui| {
         egui::ComboBox::from_id_salt("action").width(190.0).selected_text(shown).show_ui(ui, |ui| {
-            if ui.selectable_label(text.is_empty(), t("Nada", "Nothing")).clicked() {
-                remove = true;
+            if ui.selectable_label(text.is_empty() && !custom, t("Nada", "Nothing")).clicked() {
+                remove = !text.is_empty();
+                custom = false;
             }
             for (a, pt, en) in fields::ACTIONS {
                 if ui.selectable_label(false, t(pt, en)).clicked() {
                     text = a.to_string();
                     changed = true;
+                    custom = false;
                 }
             }
             if ui.selectable_label(false, t("Abrir um programa ou arquivo...", "Open a program or file...")).clicked() {
                 if let Some(p) = pick_file(&["*"], t("Todos os arquivos", "All files"), o, true) {
                     text = if p.contains(' ') { format!("\"{p}\"") } else { p };
                     changed = true;
+                    custom = true;
                 }
             }
             if ui.selectable_label(false, t("Personalizado (escrever a ação)", "Custom (type the action)")).clicked() {
-                if text.is_empty() {
-                    text = "!".into();
-                }
-                changed = true;
+                custom = true;
             }
         });
-        if !text.is_empty() && (is_site || shown == t("Personalizado", "Custom") || changed) {
+        if custom || is_site || (!text.is_empty() && shown == t("Personalizado", "Custom")) {
+            // Nothing is written until something is typed.
             changed |= ui
-                .add(sized(egui::TextEdit::singleline(&mut text), 150.0))
+                .add(sized(egui::TextEdit::singleline(&mut text).hint_text(t("ex.: !media:stop", "e.g. !media:stop")), 150.0))
                 .on_hover_text(t("Site, programa, pasta, ou ação como !media:next, !set:var=valor, !lua:função", "Website, program, folder, or an action like !media:next, !set:var=value, !lua:function"))
                 .changed();
         }
     });
-    if remove {
+    ui.data_mut(|d| d.insert_temp(custom_id, custom));
+    if remove || (changed && text.is_empty()) {
         return Some(Edit::Remove);
     }
     changed.then(|| Edit::Set(text.into()))
@@ -535,6 +547,9 @@ mod tests {
         assert_eq!(expr_value("nan").as_str(), Some("nan"));
         assert_eq!(expr_value("inf").as_str(), Some("inf"));
         assert_eq!(expr_value("1e999").as_str(), Some("1e999"));
+        assert_eq!(expr_value("100 ").as_str(), Some("100 "));
+        assert_eq!(expr_value("0.").as_str(), Some("0."));
+        assert_eq!(expr_value("0.5").as_float(), Some(0.5));
     }
 
     #[test]

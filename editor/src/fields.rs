@@ -350,7 +350,7 @@ pub const DATA: &[(&str, &str, &str)] = &[
 pub const INSERTS: &[(&str, &str, &str)] = &[
     ("{time('%H:%M')}", "Hora (14:30)", "Time (14:30)"),
     ("{time('%H:%M:%S')}", "Hora com segundos", "Time with seconds"),
-    ("{time('%d/%m/%Y')}", "Data (31/12/2026)", "Date (12/31/2026)"),
+    ("{time('%d/%m/%Y')}", "Data (31/12/2026)", "Date (31/12/2026)"),
     ("{time('%A')}", "Dia da semana", "Weekday"),
     ("{time('%B')}", "Mês", "Month"),
     ("{cpu}%", "Uso da CPU", "CPU usage"),
