@@ -125,6 +125,8 @@ fn open_backend() -> Result<Box<dyn Backend>, String> {
 pub enum Cmd {
     Toggle,
     Show,
+    /// Sent by a second copy of breezedesk: show the widgets and say we already run.
+    Activate,
     Hide,
     ToggleWidget(String),
     Lock,
@@ -629,6 +631,10 @@ impl App {
         match cmd {
             Cmd::Toggle => self.set_hidden(!self.hidden),
             Cmd::Show => self.set_hidden(false),
+            Cmd::Activate => {
+                self.set_hidden(false);
+                self.notify("Breezedesk", "Breezedesk is already running. Use the tray icon or the editor to manage your widgets.", false);
+            }
             Cmd::Hide => self.set_hidden(true),
             Cmd::ToggleWidget(name) => self.toggle_widget(&name),
             Cmd::Lock => {
@@ -872,14 +878,48 @@ pub fn command(cmd: &str) -> Result<String, String> {
     ipc::send(cmd)
 }
 
+/// Wakes the running Breezedesk (it shows its widgets and a notification).
+fn activate_running() -> bool {
+    // Older versions don't know "activate"; "show" still brings the widgets back.
+    ipc::send("activate").or_else(|_| ipc::send("show")).is_ok()
+}
+
+/// Makes sure only one Breezedesk runs per graphical session. `None`: another
+/// one runs (it was woken up), so this copy must exit. Otherwise holds the
+/// lock until we exit (an empty `Some(None)` if locking is not possible).
+fn single_instance() -> Option<Option<std::fs::File>> {
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        match ipc::lock() {
+            // A copy older than the lock may still be running without it.
+            Ok(Some(lock)) => return (!activate_running()).then_some(Some(lock)),
+            Ok(None) => {
+                if activate_running() {
+                    return None;
+                }
+                // Locked but not answering: the owner is still starting, or
+                // quitting (the updater starts us as the old process exits).
+                if Instant::now() >= until {
+                    sys::notify("Breezedesk", "Another Breezedesk is running but does not answer. End it (e.g. `pkill breezedesk`) and start it again.", true);
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            Err(e) => {
+                eprintln!("single-instance lock: {e}");
+                return Some(None); // better to run than to refuse to start
+            }
+        }
+    }
+}
+
 pub fn run(dir: PathBuf) {
-    crate::log::init(dir.join("breezedesk.log"));
-    if running() {
-        // Already running: just show the widgets.
-        let _ = ipc::send("show");
+    let Some(_lock) = single_instance() else {
         eprintln!("Breezedesk is already running.");
         return;
-    }
+    };
+    // After the check: starting the log empties the running copy's file.
+    crate::log::init(dir.join("breezedesk.log"));
     let backend = match open_backend() {
         Ok(b) => b,
         Err(e) => {

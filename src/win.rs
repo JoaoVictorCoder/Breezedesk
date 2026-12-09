@@ -25,7 +25,7 @@ use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
-use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+use windows_sys::Win32::System::Threading::{CreateMutexW, GetCurrentThreadId, WaitForSingleObject};
 use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
@@ -59,6 +59,9 @@ const WM_APP_UPDATE_FOUND: u32 = WM_APP + 4;
 const WM_APP_UPDATE_NONE: u32 = WM_APP + 5;
 const WM_APP_UPDATE_READY: u32 = WM_APP + 6;
 const WM_APP_UPDATE_FAILED: u32 = WM_APP + 7;
+/// Posted to the tray window by a second copy of breezedesk.exe: show the
+/// widgets and say we are already running (instead of starting twice).
+const WM_APP_ACTIVATE: u32 = WM_APP + 8;
 /// Hours between automatic update checks.
 const UPDATE_CHECK_HOURS: u64 = 6;
 
@@ -1164,6 +1167,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             0
         }
+        WM_APP_ACTIVATE => {
+            with_app(|a| {
+                a.set_hidden(false);
+                a.notify("Breezedesk", "Breezedesk is already running. Use the tray icon to manage your widgets.", false);
+            });
+            0
+        }
         m if m != 0 && m == WM_TASKBAR_CREATED.load(Ordering::Relaxed) => {
             with_app(|a| a.tray.as_ref().map(|t| t.add()));
             0
@@ -1351,7 +1361,50 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     }
 }
 
+/// The tray window of the running Breezedesk, if there is one.
+fn running_tray() -> HWND {
+    let (class, title) = (wide("BreezedeskWidget"), wide("BreezedeskTray"));
+    unsafe { FindWindowW(class.as_ptr(), title.as_ptr()) }
+}
+
+/// Makes sure only one Breezedesk runs per Windows session. Returns false
+/// (after waking the running one) when another copy already owns the mutex.
+///
+/// A named mutex rather than a lock file: Windows releases it when the process
+/// dies, even on a crash or a kill, so nothing is ever left behind. The next
+/// owner then gets WAIT_ABANDONED, which is fine here (it guards no data).
+fn single_instance() -> bool {
+    const WAIT_OBJECT_0: u32 = 0;
+    const WAIT_ABANDONED: u32 = 0x80;
+    // "Local\": one per logged-on session, so fast user switching still works.
+    let name = wide("Local\\Breezedesk.SingleInstance");
+    let mutex = unsafe { CreateMutexW(null(), 0, name.as_ptr()) };
+    if mutex.is_null() {
+        return true; // can't tell: better to run than to refuse to start
+    }
+    let take = |ms: u32| matches!(unsafe { WaitForSingleObject(mutex, ms) }, WAIT_OBJECT_0 | WAIT_ABANDONED);
+    // The mutex is never closed: it is held (by this, the main thread) until we exit.
+    if take(0) {
+        return true;
+    }
+    // Taken. Usually a running copy: wake it. Without its window, the owner is
+    // either still starting or quitting (the updater relaunches us while the
+    // old process exits), so give it a few seconds to go away.
+    if running_tray().is_null() && take(5000) {
+        return true;
+    }
+    let tray = running_tray();
+    if !tray.is_null() {
+        unsafe { PostMessageW(tray, WM_APP_ACTIVATE, 0, 0) };
+    }
+    false
+}
+
 pub fn run(dir: PathBuf) {
+    // Before the log: starting the log empties the running copy's file.
+    if !single_instance() {
+        return;
+    }
     crate::log::init(dir.join("breezedesk.log"));
     tray::migrate_from_plume();
     unsafe {

@@ -28,6 +28,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this p
 - Fonts named in widgets are looked up among the installed system fonts (bold/italic faces too); Windows fonts fall back to similar free ones on Linux.
 - Top processes no longer count threads as processes.
 
+### Fixed
+- **Breezedesk never runs twice.** Opening it again (Start menu, shortcut, `.breeze` package, start on login) no longer starts a second copy with duplicate widgets: the running one shows its widgets and a notification instead. Windows uses a named mutex and Linux a lock file (`flock`) next to the control socket; both are released by the system when Breezedesk exits or crashes, so a crash never blocks the next start. The editor can still be opened more than once.
+- Starting Breezedesk a second time no longer empties the running copy's `breezedesk.log`.
+
 ## [0.8.0] - 2026-12-07
 ### Changed
 - Releases are no longer made on every push to `main`: a release is published only when a version tag (`vX.Y.Z`) is pushed, or when the Release workflow is run by hand. Fewer, longer-lived builds can build up reputation with Windows SmartScreen and antivirus programs.
