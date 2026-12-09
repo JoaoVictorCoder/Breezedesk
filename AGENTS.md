@@ -88,7 +88,7 @@ Flow: work on `dev` (or a branch → PR into `dev`), test the CI artifact, then 
 Never push directly to `main`, never force-push `main` or `dev`, never create or push a version tag unless Joao asks.
 
 ## Releases
-- A release happens **only when a version tag `vX.Y.Z` is pushed** (`git tag v0.8.0 && git push origin v0.8.0`), or through "Run workflow" on `release.yml` (which picks the version with `scripts/next-version.sh`).
+- A release happens **only when a version tag `vX.Y.Z` is pushed** (`git tag vX.Y.Z && git push origin vX.Y.Z`), or through "Run workflow" on `release.yml` (which picks the version with `scripts/next-version.sh`).
 - `release.yml` builds on Windows (MSVC) and Linux (Ubuntu 22.04 x86_64 + aarch64, for glibc 2.35+), runs the tests, packages with `scripts/package.sh` and `scripts/package-linux.sh`, and publishes a GitHub release.
 - **Installed copies update themselves from the latest release.** A bad release reaches every user. Treat tags as irreversible.
 - Asset names are a contract with `src/update.rs` and older installed versions: `Breezedesk-Setup.exe(.sha256)`, `Plume-Setup.exe(.sha256)` (for Plume <= 0.6), `Breezedesk-X.Y.Z-portable.zip`, `Breezedesk-linux-<arch>.tar.gz(.sha256)`. Don't rename them.

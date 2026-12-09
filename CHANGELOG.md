@@ -3,19 +3,6 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
-### Changed
-- **Breezedesk Editor is much easier to use**, without losing anything for advanced users:
-  - Settings have clear names and hints (hover a name), in **Portuguese or English** (from the system language, changeable under *More options*), grouped into *Content*, *Position and size*, *Appearance*, *Clicks and hover* and *Advanced*.
-  - Every setting of an element is shown with Breezedesk's default value, so there is no "Add setting" list to search; *×* puts a setting back to its default.
-  - The right control for each value: opacity in %, update interval in seconds, lists of data ("CPU usage", "RAM usage"...), common click actions ("Open a website", "Music: next"...), *Browse...* for images, fonts and scripts, and *Insert data* for texts (time, date, CPU, music...).
-  - **Undo / Redo** (Ctrl+Z / Ctrl+Y, also buttons), including creating and deleting widgets. Deleted widgets are kept in a `.deleted` folder.
-  - **New widget** opens a gallery of templates (clock, PC usage, CPU gauge, music, calendar, note, blank).
-  - **Add element** shows cards with a description of each element; new elements look good right away, go below the others, and the widget grows to fit them.
-  - A short introduction on first start, a friendly page when there are no widgets yet, *Duplicate* for widgets and elements.
-  - Advanced users: settings the editor does not know are still shown under *Advanced*, expressions still work in every field, *Show technical names* shows the `.toml` names, and *Open in a text editor* stays.
-- Much lower CPU use at rest: a widget is only drawn again when something it shows changed (each frame remembers the values it read; when they are all the same, the frame is skipped). Animation frames that would move a bar or ring by less than half a pixel are skipped too, and a frame is compared with the last one using a faster hash. With the example widgets, idle CPU went from about 4.5% to about 1% of one core.
-
-## [0.8.0] - 2026-12-06
 ### Added
 - **Linux version**, for KDE Plasma, GNOME, Hyprland, COSMIC and other desktops (`Breezedesk-linux-x86_64.tar.gz` / `-aarch64`, installed with `install.sh`, no root needed).
   - Wayland compositors with layer-shell (KDE, Hyprland, Sway, COSMIC...) get layer surfaces on the desktop layer; GNOME and X11 sessions get ARGB X11 windows. Fractional scaling, KWin blur, click-through, dragging with snap, hover cursor.
@@ -27,9 +14,23 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this p
 - `--help`, `--version`.
 
 ### Changed
+- **Breezedesk Editor is much easier to use**, without losing anything for advanced users:
+  - Settings have clear names and hints (hover a name), in **Portuguese or English** (from the system language, changeable under *More options*), grouped into *Content*, *Position and size*, *Appearance*, *Clicks and hover* and *Advanced*.
+  - Every setting of an element is shown with Breezedesk's default value, so there is no "Add setting" list to search; *×* puts a setting back to its default.
+  - The right control for each value: opacity in %, update interval in seconds, lists of data ("CPU usage", "RAM usage"...), common click actions ("Open a website", "Music: next"...), *Browse...* for images, fonts and scripts, and *Insert data* for texts (time, date, CPU, music...).
+  - **Undo / Redo** (Ctrl+Z / Ctrl+Y, also buttons), including creating and deleting widgets. Deleted widgets are kept in a `.deleted` folder.
+  - **New widget** opens a gallery of templates (clock, PC usage, CPU gauge, music, calendar, note, blank).
+  - **Add element** shows cards with a description of each element; new elements look good right away, go below the others, and the widget grows to fit them.
+  - A short introduction on first start, a friendly page when there are no widgets yet, *Duplicate* for widgets and elements.
+  - Advanced users: settings the editor does not know are still shown under *Advanced*, expressions still work in every field, *Show technical names* shows the `.toml` names, and *Open in a text editor* stays.
+- Much lower CPU use at rest: a widget is only drawn again when something it shows changed (each frame remembers the values it read; when they are all the same, the frame is skipped). Animation frames that would move a bar or ring by less than half a pixel are skipped too, and a frame is compared with the last one using a faster hash. With the example widgets, idle CPU went from about 4.5% to about 1% of one core.
 - Text is drawn with `ab_glyph`: fonts are read on demand, so memory use is much lower with several fonts.
 - Fonts named in widgets are looked up among the installed system fonts (bold/italic faces too); Windows fonts fall back to similar free ones on Linux.
 - Top processes no longer count threads as processes.
+
+## [0.8.0] - 2026-12-07
+### Changed
+- Releases are no longer made on every push to `main`: a release is published only when a version tag (`vX.Y.Z`) is pushed, or when the Release workflow is run by hand. Fewer, longer-lived builds can build up reputation with Windows SmartScreen and antivirus programs.
 
 ## [0.7.0] - 2026-11-18
 ### Changed
