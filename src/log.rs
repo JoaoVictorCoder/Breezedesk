@@ -30,13 +30,17 @@ pub fn reset_seen() {
 
 pub fn log(msg: impl AsRef<str>) {
     let msg = msg.as_ref();
-    #[cfg(not(windows))]
-    eprintln!("{msg}");
     let mut guard = STATE.lock().unwrap();
-    let Some(state) = guard.as_mut() else { return };
+    let Some(state) = guard.as_mut() else {
+        #[cfg(not(windows))]
+        eprintln!("{msg}");
+        return;
+    };
     if state.seen.len() > 1000 || !state.seen.insert(msg.to_string()) {
         return;
     }
+    #[cfg(not(windows))]
+    eprintln!("{msg}");
     if let Some(p) = &state.path {
         if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(p) {
             let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");

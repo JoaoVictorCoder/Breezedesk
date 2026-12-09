@@ -28,8 +28,27 @@ jobs:
             target/release/breezedesk.exe
             target/release/breezedesk-editor.exe
 
+  build-linux:
+    runs-on: ubuntu-22.04
+    env:
+      BREEZEDESK_DEV: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test
+        run: cargo test --workspace
+      - name: Build
+        run: cargo build --release --workspace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: breezedesk-linux
+          path: |
+            target/release/breezedesk
+            target/release/breezedesk-editor
+
   package:
-    needs: build
+    needs: [build, build-linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -41,6 +60,12 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y nsis zip
       - name: Package
         run: scripts/package.sh "$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" build/breezedesk.exe
+      - uses: actions/download-artifact@v4
+        with:
+          name: breezedesk-linux
+          path: build-linux
+      - name: Package for Linux
+        run: scripts/package-linux.sh build-linux x86_64
       - uses: actions/upload-artifact@v4
         with:
           name: breezedesk-dev-${{ github.sha }}

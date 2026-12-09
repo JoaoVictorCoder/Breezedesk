@@ -31,6 +31,8 @@ pub struct ElState {
     pub anim_from: f32,
     pub anim_to: f32,
     pub anim_start: Option<std::time::Instant>,
+    /// How many device pixels the bar/ring end moves from 0 to 100% (set when drawn).
+    pub anim_px: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

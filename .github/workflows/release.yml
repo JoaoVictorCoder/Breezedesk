@@ -1,7 +1,7 @@
 name: Release
 
 # A release is made only when a version tag is pushed:
-#   git tag v0.8.0 && git push origin v0.8.0
+#   git tag vX.Y.Z && git push origin vX.Y.Z
 # Installed copies of Breezedesk check the latest release and update themselves,
 # so releasing less often lets each build gain reputation with SmartScreen and
 # antivirus programs instead of starting from zero every few hours.
@@ -62,8 +62,39 @@ jobs:
             target/release/breezedesk.exe
             target/release/breezedesk-editor.exe
 
+  # Built on the oldest supported Ubuntu so the binaries run on any distro
+  # with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36...).
+  build-linux:
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x86_64
+          - runner: ubuntu-22.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test
+        run: cargo test --workspace
+      - name: Build
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          sed -i "0,/^version = .*/s//version = \"$VERSION\"/" Cargo.toml
+          cargo build --release --workspace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: breezedesk-linux-${{ matrix.arch }}
+          path: |
+            target/release/breezedesk
+            target/release/breezedesk-editor
+
   release:
-    needs: [version, build]
+    needs: [version, build, build-linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -75,6 +106,18 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y nsis zip
       - name: Package
         run: scripts/package.sh "${{ needs.version.outputs.version }}" build/breezedesk.exe
+      - uses: actions/download-artifact@v4
+        with:
+          name: breezedesk-linux-x86_64
+          path: build-linux-x86_64
+      - uses: actions/download-artifact@v4
+        with:
+          name: breezedesk-linux-aarch64
+          path: build-linux-aarch64
+      - name: Package for Linux
+        run: |
+          scripts/package-linux.sh build-linux-x86_64 x86_64
+          scripts/package-linux.sh build-linux-aarch64 aarch64
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}

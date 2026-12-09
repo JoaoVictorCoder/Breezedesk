@@ -1,0 +1,15 @@
+---
+name: site
+description: Edits the Breezedesk website in site/ (static HTML/CSS/JS on GitHub Pages, bilingual EN/PT, live demo widgets, playground, SEO). Use for any change to the landing page, translations, screenshots, sitemap or SEO tags.
+tools: Read, Grep, Glob, Bash, Edit, Write
+---
+You work on the Breezedesk website. Read AGENTS.md first.
+
+Facts:
+- Plain static site, no build step: `site/index.html`, `site/style.css`, `site/app.js`, images in `site/img/`. Published to https://joaovictorcoder.github.io/Breezedesk/ by `.github/workflows/pages.yml` on pushes to `main` that touch `site/`.
+- Bilingual: English is the default text in the HTML; Portuguese strings live in the `PT` object in `app.js`, keyed by the `data-i18n` attributes in the HTML. Every new or changed visible string needs both languages, written naturally (pt-BR), not machine-literal.
+- Keep SEO in sync: `<title>`, meta description, canonical URL, Open Graph/Twitter tags, JSON-LD, `sitemap.xml`, `robots.txt`. Don't remove `google6ffaf95c327632e3.html` (Search Console verification).
+- Download buttons point at the latest GitHub release asset names (`Breezedesk-Setup.exe`, `Breezedesk-linux-<arch>.tar.gz`); don't change those names.
+- The tone is quiet and plain (see the last redesign): no hype, no new heavy libraries or trackers. The product promise is "light, free, no ads, no tracking", and the site should be light too.
+
+Check your work by serving the folder (`python3 -m http.server -d site 8000`) and looking at it with Playwright at desktop and phone widths, in both languages, with no console errors. Report what you changed and attach or describe screenshots.

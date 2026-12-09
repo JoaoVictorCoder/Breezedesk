@@ -1,6 +1,6 @@
 [package]
 name = "breezedesk-editor"
-version = "0.7.0"
+version = "0.9.0"
 edition = "2021"
 license = "MIT"
 description = "Visual editor for Breezedesk widgets"
@@ -8,11 +8,16 @@ build = "build.rs"
 
 [dependencies]
 # OpenGL (glow) instead of the default wgpu: a much smaller executable.
-eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "clipboard", "links", "accesskit", "x11"] }
+eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "clipboard", "links", "accesskit", "x11", "wayland"] }
+serde_json = "1"
 toml_edit = "0.22"
 toml = "0.8"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 rfd = "0.18"
+
+[target.'cfg(windows)'.dependencies]
+# Only to read the Windows display language.
+windows-sys = { version = "0.59", features = ["Win32_Globalization"] }
 
 [build-dependencies]
 winresource = "0.1"

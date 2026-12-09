@@ -89,7 +89,9 @@ h1 { font-size: clamp(40px, 4.4vw, 60px); line-height: 1.04; letter-spacing: -.0
 h1 .h1b { color: var(--text-2); }
 .lead { font-size: 19px; line-height: 1.55; color: var(--text-2); margin: 0 0 32px; max-width: 32em; }
 .cta { display: flex; gap: 12px; flex-wrap: wrap; }
-.meta { margin: 24px 0 0; color: var(--muted); font: 400 13px/20px var(--mono); }
+.other-os { margin: 20px 0 0; font-size: 14px; }
+.other-os a { color: var(--text-2); }
+.meta { margin: 12px 0 0; color: var(--muted); font: 400 13px/20px var(--mono); }
 #version:not(:empty)::before { content: " · "; }
 
 /* example desktop: the one place with color */

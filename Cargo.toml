@@ -1,6 +1,6 @@
 [package]
 name = "breezedesk"
-version = "0.7.0"
+version = "0.9.0"
 edition = "2021"
 description = "Lightweight desktop widgets for Windows (Rainmeter-style), written in Rust"
 license = "MIT"
@@ -11,7 +11,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = { version = "0.8", features = ["preserve_order"] }
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd", "png-format"] }
-fontdue = "0.9"
+# Text: glyph outlines are read on demand (a font costs its file size, not 20 MB).
+ab_glyph = "0.2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "unstable-locales"] }
 sysinfo = { version = "0.33", default-features = false, features = ["system", "network", "disk", "component"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "ico"] }
@@ -19,6 +20,22 @@ roxmltree = "0.20"
 sha2 = "0.10"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 mlua = { version = "0.10", features = ["luajit", "vendored", "serialize"] }
+# Finds installed fonts by family name ("Noto Sans", "Segoe UI"...).
+fontdb = "0.23"
+# Same version fontdb uses: checks which characters a font has, without loading it.
+ttf-parser = { version = "0.25", default-features = false, features = ["std", "opentype-layout", "apple-layout", "variable-fonts", "glyph-names"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Wayland: layer-shell surfaces (KDE Plasma, Hyprland, COSMIC, Sway...).
+smithay-client-toolkit = { version = "0.20", default-features = false }
+wayland-client = "0.31"
+wayland-protocols-plasma = { version = "0.3", features = ["client"] }
+# X11 (GNOME through XWayland, X11 sessions).
+x11rb = { version = "0.13", features = ["shape", "randr"] }
+# D-Bus: tray icon (StatusNotifierItem), media players (MPRIS), notifications.
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+ksni = { version = "0.3", default-features = false, features = ["blocking", "async-io"] }
+libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [

@@ -1,16 +1,22 @@
 //! Automatic updates from the project's GitHub Releases.
 //!
 //! The latest release is read from the GitHub API. If its version is newer,
-//! the installer (`Breezedesk-Setup.exe`) is downloaded, checked against the
-//! published SHA-256 (`Breezedesk-Setup.exe.sha256`) and run silently; it replaces
-//! the program and starts it again.
+//! the installer (`Breezedesk-Setup.exe`, or `Breezedesk-linux-x86_64.tar.gz` on
+//! Linux) is downloaded, checked against the published SHA-256 (`<name>.sha256`)
+//! and run silently; it replaces the program and starts it again.
 
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 
 /// GitHub repository the releases come from.
 pub const REPO: &str = "JoaoVictorCoder/Breezedesk";
+#[cfg(not(target_os = "linux"))]
 pub const INSTALLER: &str = "Breezedesk-Setup.exe";
+/// Linux: the archive with the program and install.sh.
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+pub const INSTALLER: &str = "Breezedesk-linux-aarch64.tar.gz";
+#[cfg(all(target_os = "linux", not(target_arch = "aarch64")))]
+pub const INSTALLER: &str = "Breezedesk-linux-x86_64.tar.gz";
 
 /// Builds made from the `dev` branch never update themselves.
 pub const DEV_BUILD: bool = option_env!("BREEZEDESK_DEV").is_some();
@@ -89,7 +95,7 @@ pub fn download(rel: &Release) -> Result<PathBuf, String> {
     }
     let dir = std::env::temp_dir().join("breezedesk-update");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(format!("Breezedesk-Setup-{}.exe", fmt(rel.version)));
+    let path = dir.join(format!("{}-{INSTALLER}", fmt(rel.version)));
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     Ok(path)
 }
@@ -111,9 +117,9 @@ mod tests {
     #[test]
     fn release_json_and_checksum() {
         let json = r#"{"tag_name":"v9.1.0","html_url":"https://github.com/x/y/releases/tag/v9.1.0",
-            "assets":[{"name":"Breezedesk-Setup.exe","browser_download_url":"https://dl/setup.exe"},
-                      {"name":"Breezedesk-Setup.exe.sha256","browser_download_url":"https://dl/setup.sha256"}]}"#;
-        let r = parse_release(json).unwrap();
+            "assets":[{"name":"NAME","browser_download_url":"https://dl/setup.exe"},
+                      {"name":"NAME.sha256","browser_download_url":"https://dl/setup.sha256"}]}"#;
+        let r = parse_release(&json.replace("NAME", INSTALLER)).unwrap();
         assert_eq!(r.version, (9, 1, 0));
         assert_eq!(r.installer_url.as_deref(), Some("https://dl/setup.exe"));
         assert_eq!(r.checksum_url.as_deref(), Some("https://dl/setup.sha256"));

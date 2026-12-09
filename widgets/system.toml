@@ -102,7 +102,7 @@ type = "text"
 x = 16
 y = 150
 size = 14
-text = "Disk C:"
+text = "Disk {os == 'windows' ? 'C:' : '/'}"
 
 [[element]]
 type = "text"

@@ -3,8 +3,10 @@
 use crate::config::{Align, ColorSpec, Element, Expr, Kind, Rgba};
 use crate::metrics::Metrics;
 use crate::web::Web;
-use crate::widget::{Ctx, ElState, Widget};
-use fontdue::{Font, FontSettings, Metrics as GlyphMetrics};
+use crate::expr::{Env, Value};
+use crate::widget::{ElState, Widget};
+use std::cell::{Cell, RefCell};
+use ab_glyph::{Font as _, FontVec, ScaleFont as _};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -26,9 +28,19 @@ const FALLBACKS: &[&str] = &[
     "/usr/share/fonts/truetype/freefont/FreeMono.ttf",
 ];
 
+/// Where a rasterized glyph goes, relative to the pen and the baseline
+/// (y up, like most font tools).
+pub struct GlyphMetrics {
+    xmin: i32,
+    ymin: i32,
+    width: usize,
+    height: usize,
+    advance_width: f32,
+}
+
 /// Loaded font + cache of already rasterized glyphs.
 pub struct FontEntry {
-    font: Font,
+    font: FontVec,
     glyphs: HashMap<(char, u32), (GlyphMetrics, Vec<u8>)>,
 }
 
@@ -41,33 +53,72 @@ pub struct Fonts {
     styles: HashMap<(String, bool, bool), (String, bool)>,
 }
 
+/// Fallback fonts: the fixed list, plus (outside Windows) installed fonts
+/// found by family name.
+fn fallbacks() -> &'static [String] {
+    static LIST: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| {
+        let mut v: Vec<String> = FALLBACKS.iter().map(|s| s.to_string()).collect();
+        if cfg!(not(windows)) {
+            v.extend(crate::sysfont::fallbacks());
+        }
+        v
+    })
+}
+
 impl Fonts {
+    /// Loads a font file ("path", or "path#index" for a font inside a collection).
     fn load(&mut self, path: &str) -> Option<&mut FontEntry> {
         self.map
             .entry(path.to_string())
             .or_insert_with(|| {
-                let bytes = std::fs::read(path).ok()?;
-                let font = Font::from_bytes(bytes, FontSettings::default()).ok()?;
+                let (file, index) = match path.rsplit_once('#') {
+                    Some((f, i)) if i.parse::<u32>().is_ok() => (f, i.parse().unwrap_or(0)),
+                    _ => (path, 0),
+                };
+                let bytes = std::fs::read(file).ok()?;
+                let font = FontVec::try_from_vec_and_index(bytes, index).ok()?;
                 Some(FontEntry { font, glyphs: HashMap::new() })
             })
             .as_mut()
     }
 
-    /// The font to use as "main" font: the requested one, or the first fallback that exists.
+    /// The font to use as "main" font: the requested one, an installed font
+    /// with that family name (or similar to that Windows font), or the first
+    /// fallback that exists.
     fn main(&mut self, path: &str) -> Option<String> {
-        std::iter::once(path)
-            .chain(FALLBACKS.iter().copied())
-            .find(|p| self.load(p).is_some())
-            .map(str::to_string)
+        if self.load(path).is_some() {
+            return Some(path.to_string());
+        }
+        if let Some(found) = self.resolved(path, false, false) {
+            return Some(found.0);
+        }
+        fallbacks().iter().find(|p| self.load(p).is_some()).cloned()
+    }
+
+    /// A font spec that is not a readable file, looked up among installed fonts.
+    fn resolved(&mut self, spec: &str, bold: bool, italic: bool) -> Option<(String, bool)> {
+        let key = (format!("?{spec}"), bold, italic);
+        if let Some(v) = self.styles.get(&key) {
+            return Some(v.clone()).filter(|v| !v.0.is_empty());
+        }
+        let found = crate::sysfont::resolve(spec, bold, italic).filter(|(k, _)| self.load(k).is_some());
+        self.styles.insert(key, found.clone().unwrap_or_default());
+        found
     }
 
     fn font_for(&mut self, main: &str, ch: char) -> Option<String> {
         if let Some(p) = self.pick.get(&(main.to_string(), ch)) {
             return p.clone();
         }
-        let has = |fonts: &mut Fonts, p: &str| fonts.load(p).is_some_and(|f| ch.is_whitespace() || f.font.lookup_glyph_index(ch) != 0);
+        let has = |fonts: &mut Fonts, p: &str| {
+            if !ch.is_whitespace() && !fonts.map.contains_key(p) && cfg!(not(windows)) && crate::sysfont::covers(p, ch) == Some(false) {
+                return false; // known not to have it: do not load it
+            }
+            fonts.load(p).is_some_and(|f| ch.is_whitespace() || f.font.glyph_id(ch).0 != 0)
+        };
         let found = std::iter::once(main)
-            .chain(FALLBACKS.iter().copied())
+            .chain(fallbacks().iter().map(String::as_str))
             .find(|p| has(self, p))
             .map(str::to_string)
             .or_else(|| Some(main.to_string()));
@@ -79,7 +130,7 @@ impl Fonts {
         let path = self.font_for(main, ch)?;
         let e = self.load(&path)?;
         let font = &e.font;
-        Some(e.glyphs.entry((ch, px.to_bits())).or_insert_with(|| font.rasterize(ch, px)))
+        Some(e.glyphs.entry((ch, px.to_bits())).or_insert_with(|| rasterize(font, ch, px)))
     }
 
     fn line_width(&mut self, main: &str, line: &str, px: f32) -> f32 {
@@ -90,6 +141,11 @@ impl Fonts {
     /// (segoeuib.ttf, arialbd.ttf, DejaVuSans-Bold.ttf...) when it exists.
     /// The flag says the bold must be synthesized.
     pub fn styled(&mut self, path: &str, bold: bool, italic: bool) -> Option<(String, bool)> {
+        if (bold || italic) && self.load(path).is_none() {
+            if let Some(v) = self.resolved(path, bold, italic) {
+                return Some(v);
+            }
+        }
         let main = self.main(path)?;
         if !bold && !italic {
             return Some((main, false));
@@ -122,9 +178,38 @@ impl Fonts {
 
     /// (ascent, line height) of the main font.
     fn line_metrics(&mut self, main: &str, px: f32) -> (f32, f32) {
-        let lm = self.load(main).and_then(|f| f.font.horizontal_line_metrics(px));
-        (lm.map_or(px, |l| l.ascent), lm.map_or(px * 1.2, |l| l.new_line_size))
+        let Some(e) = self.load(main) else { return (px, px * 1.2) };
+        let f = e.font.as_scaled(em_scale(&e.font, px));
+        (f.ascent(), f.ascent() - f.descent() + f.line_gap())
     }
+}
+
+/// `px` is the em size (what "font size" means everywhere).
+fn em_scale(font: &FontVec, px: f32) -> ab_glyph::PxScale {
+    let upem = font.units_per_em().unwrap_or(1000.0);
+    ab_glyph::PxScale::from(px * font.height_unscaled() / upem)
+}
+
+/// A glyph's coverage bitmap (one byte per pixel) and where it goes.
+fn rasterize(font: &FontVec, ch: char, px: f32) -> (GlyphMetrics, Vec<u8>) {
+    let scale = em_scale(font, px);
+    let id = font.glyph_id(ch);
+    let advance_width = font.as_scaled(scale).h_advance(id);
+    let empty = GlyphMetrics { xmin: 0, ymin: 0, width: 0, height: 0, advance_width };
+    let Some(og) = font.outline_glyph(id.with_scale_and_position(scale, ab_glyph::point(0.0, 0.0))) else {
+        return (empty, Vec::new());
+    };
+    let b = og.px_bounds();
+    let (width, height) = ((b.max.x - b.min.x).max(0.0) as usize, (b.max.y - b.min.y).max(0.0) as usize);
+    let mut cov = vec![0u8; width * height];
+    og.draw(|x, y, c| {
+        let (x, y) = (x as usize, y as usize);
+        if x < width && y < height {
+            cov[y * width + x] = (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+    });
+    let ymin = -(b.min.y as i32) - height as i32;
+    (GlyphMetrics { xmin: b.min.x as i32, ymin, width, height, advance_width }, cov)
 }
 
 // ----------------------------------------------------------------- images
@@ -205,9 +290,61 @@ pub fn is_live(el: &Element) -> bool {
     matches!(el.kind, Kind::Spectrum { .. })
 }
 
+// ------------------------------------------------------- skipping frames
+
+/// What a frame read from its environment: each variable and host function
+/// call with the value it gave. When they all give the same values again, the
+/// widget would draw the same picture, so drawing it can be skipped (most
+/// seconds, for most widgets: a clock showing minutes, a disk gauge...).
+#[derive(Default)]
+pub struct Deps {
+    vars: Vec<(String, Option<Value>)>,
+    calls: Vec<(String, Vec<Value>, Option<Value>)>,
+}
+
+impl Deps {
+    /// True while every value read by the last frame is still the same.
+    pub fn unchanged(&self, env: &dyn Env) -> bool {
+        self.vars.iter().all(|(n, v)| env.var(n) == *v) && self.calls.iter().all(|(n, a, v)| env.call(n, a) == *v)
+    }
+}
+
+/// An environment that remembers what was read through it.
+struct Recorder<'a> {
+    inner: &'a dyn Env,
+    deps: RefCell<Deps>,
+    /// False once something that cannot be asked twice was used (`lua()`).
+    pure: Cell<bool>,
+}
+
+impl Env for Recorder<'_> {
+    fn var(&self, name: &str) -> Option<Value> {
+        let v = self.inner.var(name);
+        let mut d = self.deps.borrow_mut();
+        if !d.vars.iter().any(|(n, _)| n == name) {
+            d.vars.push((name.to_string(), v.clone()));
+        }
+        v
+    }
+
+    fn call(&self, name: &str, args: &[Value]) -> Option<Value> {
+        if name == "lua" {
+            // A Lua function may keep state or have side effects: always draw.
+            self.pure.set(false);
+            return self.inner.call(name, args);
+        }
+        let v = self.inner.call(name, args);
+        let mut d = self.deps.borrow_mut();
+        if !d.calls.iter().any(|(n, a, _)| n == name && a == args) {
+            d.calls.push((name.to_string(), args.to_vec(), v.clone()));
+        }
+        v
+    }
+}
+
 /// Everything a draw call needs besides the element itself.
 struct Painter<'a> {
-    ctx: &'a Ctx<'a>,
+    ctx: &'a dyn Env,
     wd: &'a Widget,
     m: &'a Metrics,
     /// Logical → device pixels (monitor DPI × widget scale).
@@ -229,14 +366,32 @@ pub fn render(
     scale: f32,
     layer: Layer,
 ) -> bool {
+    render_recorded(w, pm, m, web, fonts, images, scale, layer).0
+}
+
+/// Like [`render`], and also returns what the frame read (`None` when the frame
+/// can't be skipped even if those values stay the same).
+#[allow(clippy::too_many_arguments)]
+pub fn render_recorded(
+    w: &mut Widget,
+    pm: &mut Pixmap,
+    m: &Metrics,
+    web: &Web,
+    fonts: &mut Fonts,
+    images: &mut Images,
+    scale: f32,
+    layer: Layer,
+) -> (bool, Option<Deps>) {
     let s = if scale > 0.0 { scale } else { 1.0 };
     if layer != Layer::Live {
         pm.fill(tiny_skia::Color::TRANSPARENT);
     }
     let mut states = std::mem::take(&mut w.states);
     let mut animating = false;
+    let deps;
     {
-        let ctx = w.ctx(m, web);
+        let wctx = w.ctx(m, web);
+        let ctx = Recorder { inner: &wctx, deps: RefCell::default(), pure: Cell::new(true) };
         let p = Painter { ctx: &ctx, wd: w, m, s, base: Transform::from_scale(s, s), now: std::time::Instant::now() };
         if layer != Layer::Live {
             if let Some(bg) = &w.cfg.background {
@@ -265,9 +420,22 @@ pub fn render(
             st.bounds = b;
             animating |= anim;
         }
+        deps = ctx.pure.get().then(|| ctx.deps.take());
     }
     w.states = states;
-    animating
+    (animating, deps)
+}
+
+/// Where an animation is at `now`: (value, still running).
+pub fn anim_value(st: &ElState, ms: u32, now: std::time::Instant) -> (f32, bool) {
+    let start = st.anim_start.unwrap_or(now);
+    let t = now.saturating_duration_since(start).as_secs_f32() * 1000.0 / ms.max(1) as f32;
+    if t >= 1.0 {
+        (st.anim_to, false)
+    } else {
+        let e = 1.0 - (1.0 - t).powi(3);
+        (st.anim_from + (st.anim_to - st.anim_from) * e, true)
+    }
 }
 
 /// Value shown by an animated bar/ring: slides from the old to the new value
@@ -280,16 +448,7 @@ fn animated(st: &mut ElState, ms: u32, target: f32, now: std::time::Instant) -> 
         st.anim_start = now.checked_sub(std::time::Duration::from_secs(60)).or(Some(now));
         return (target, false);
     }
-    let current = |st: &ElState| -> (f32, bool) {
-        let start = st.anim_start.unwrap_or(now);
-        let t = now.saturating_duration_since(start).as_secs_f32() * 1000.0 / ms as f32;
-        if t >= 1.0 {
-            (st.anim_to, false)
-        } else {
-            let e = 1.0 - (1.0 - t).powi(3);
-            (st.anim_from + (st.anim_to - st.anim_from) * e, true)
-        }
-    };
+    let current = |st: &ElState| anim_value(st, ms, now);
     if (target - st.anim_to).abs() > 1e-4 {
         st.anim_from = current(st).0;
         st.anim_to = target;
@@ -350,6 +509,7 @@ impl Painter<'_> {
                     if let Some(path) = rounded_rect(*x, *y, *w, *h, *radius) {
                         fill(pm, &path, background.resolve(ctx), t);
                     }
+                    st.anim_px = if *vertical { h } else { w } * s;
                     let (f, anim) = animated(st, el.animate, self.frac(value, min, max), self.now);
                     animating = anim;
                     let path = if *vertical {
@@ -404,6 +564,7 @@ impl Painter<'_> {
                     if let Some(path) = arc(*x, *y, *radius, *start, *sweep) {
                         stroke(pm, &path, background.resolve(ctx), *thickness, cap, t);
                     }
+                    st.anim_px = r * sweep.abs().to_radians() * s;
                     let (f, anim) = animated(st, el.animate, self.frac(value, min, max), self.now);
                     animating = anim;
                     if f > 0.0 {

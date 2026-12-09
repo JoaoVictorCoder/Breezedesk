@@ -11,8 +11,11 @@
     "cta.short": "Baixar",
     "cta.download": "Baixar para Windows",
     "cta.why": "Por que o Breezedesk",
-    "hero.pill": "Grátis e open source · Windows 10 e 11",
-    "hero.h1a": "Widgets para a área de trabalho do Windows",
+    "cta.linux": "Também para Linux: KDE Plasma, GNOME, Hyprland, COSMIC",
+    "cta.windows": "Também para Windows 10 e 11",
+    "cta.downloadLinux": "Baixar para Linux",
+    "hero.pill": "Grátis e open source · Windows 10/11 e Linux",
+    "hero.h1a": "Widgets para a área de trabalho do Windows e do Linux",
     "hero.h1b": "que seus jogos nem percebem",
     "hero.lead": "Relógio, uso do sistema, música, clima e notícias na sua área de trabalho. Cada widget é desenhado em menos de meio milissegundo e depois dorme até o próximo segundo.",
     "trust.admin": "Não pede administrador",
@@ -81,7 +84,9 @@
     "faq.5.q": "Posso usar skins do Rainmeter?",
     "faq.5.a": "Não diretamente: o Breezedesk tem o próprio formato, mais simples. A maioria das skins é rápida de refazer com o editor ou um arquivo de texto curto.",
     "faq.6.q": "Como desinstalo?",
-    "faq.6.a": "Configurações do Windows → Aplicativos → Aplicativos instalados → Breezedesk → Desinstalar. Ele pergunta antes de apagar seus widgets.",
+    "faq.6.a": "Configurações do Windows → Aplicativos → Aplicativos instalados → Breezedesk → Desinstalar. Ele pergunta antes de apagar seus widgets. No Linux: <code>sh ~/.local/share/breezedesk/install.sh --uninstall</code>.",
+    "faq.7.q": "Funciona no Linux?",
+    "faq.7.a": "Sim: KDE Plasma, GNOME, Hyprland, COSMIC, Sway e outros, no Wayland ou X11. Baixe <code>Breezedesk-linux-x86_64.tar.gz</code>, extraia e rode <code>sh breezedesk/install.sh</code>. Não precisa de root. No GNOME, o ícone da bandeja precisa da extensão AppIndicator; o editor tem os mesmos controles.",
     "final.title": "Dê um respiro para a sua área de trabalho",
     "final.sub": "Grátis e open source, pronto em um minuto",
     "final.portable": "Versão portátil e notas da versão",
@@ -93,6 +98,18 @@
     "footer.docs": "Guia de widgets",
     "version": "Versão",
   };
+
+  // ------------------------------------------------------------ download
+  // Linux visitors get the Linux archive as the main button (before the
+  // English texts are captured below, so both languages follow).
+  const ua = navigator.userAgent;
+  if (/Linux/.test(ua) && !/Android/.test(ua)) {
+    const rel = "https://github.com/JoaoVictorCoder/Breezedesk/releases/latest/download/";
+    const arch = /aarch64|arm64/i.test(ua) ? "aarch64" : "x86_64";
+    document.querySelectorAll("a.dl").forEach((a) => { a.href = `${rel}Breezedesk-linux-${arch}.tar.gz`; });
+    document.querySelectorAll(".dl-label").forEach((n) => { n.dataset.i18n = "cta.downloadLinux"; n.textContent = "Download for Linux"; });
+    document.querySelectorAll("a.dl-other").forEach((a) => { a.href = `${rel}Breezedesk-Setup.exe`; a.dataset.i18n = "cta.windows"; a.textContent = "Also for Windows 10 and 11"; });
+  }
 
   const nodes = Array.from(document.querySelectorAll("[data-i18n]"));
   const EN = {};
