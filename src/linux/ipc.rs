@@ -1,9 +1,12 @@
-//! Control socket (`$XDG_RUNTIME_DIR/breezedesk.sock`): keeps a single
-//! instance running and lets `breezedesk --toggle`, `--reload`, the editor...
-//! talk to it. One command per connection, one line of answer.
+//! Control socket (`$XDG_RUNTIME_DIR/breezedesk.sock`): lets `breezedesk
+//! --toggle`, `--reload`, the editor... talk to the running instance. One
+//! command per connection, one line of answer. Next to it, `breezedesk.lock`
+//! (an `flock`) makes sure only one instance runs per graphical session.
 
 use super::{Cmd, Remote};
+use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -18,6 +21,27 @@ pub fn socket_path() -> PathBuf {
         _ => "breezedesk.sock".to_string(),
     };
     dir.join(name)
+}
+
+/// Takes the single-instance lock. `Ok(None)`: another Breezedesk holds it.
+///
+/// `flock` rather than a PID file: the kernel drops the lock when the process
+/// dies, crash or `kill -9` included, so a stale lock can't block the next
+/// start. The file is opened with O_CLOEXEC (Rust's default), so programs we
+/// start (the editor, `xdg-open`, widget actions) don't inherit and keep it.
+/// The file itself is never deleted: unlinking it while another copy waits on
+/// it would let two copies lock two different files.
+pub fn lock() -> std::io::Result<Option<File>> {
+    let path = socket_path().with_extension("lock");
+    if let Some(d) = path.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let file = File::options().read(true).write(true).create(true).truncate(false).open(&path)?;
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        return Ok(Some(file));
+    }
+    let e = std::io::Error::last_os_error();
+    if e.kind() == std::io::ErrorKind::WouldBlock { Ok(None) } else { Err(e) }
 }
 
 /// Sends a command to the running instance and returns its answer.
@@ -38,12 +62,13 @@ pub fn cleanup() {
     let _ = std::fs::remove_file(socket_path());
 }
 
-pub const COMMANDS: &str = "show, hide, toggle, toggle:<widget>, reload, lock, editor, folder, examples, log, autostart, auto-update, check-update, update, status, quit";
+pub const COMMANDS: &str = "show, activate, hide, toggle, toggle:<widget>, reload, lock, editor, folder, examples, log, autostart, auto-update, check-update, update, status, quit";
 
 fn parse(line: &str) -> Option<Cmd> {
     let (name, arg) = line.split_once(':').map_or((line, ""), |(a, b)| (a, b));
     Some(match (name, arg) {
         ("show", _) => Cmd::Show,
+        ("activate", _) => Cmd::Activate,
         ("hide", _) => Cmd::Hide,
         ("toggle", "") => Cmd::Toggle,
         ("toggle", w) => Cmd::ToggleWidget(w.to_string()),
@@ -88,7 +113,8 @@ fn serve(stream: UnixStream, remote: &Remote) {
     let _ = writeln!(s, "{answer}");
 }
 
-/// Starts listening (in a thread). Removes a stale socket left by a crash.
+/// Starts listening (in a thread). Removes a stale socket left by a crash
+/// (safe: only the holder of the instance lock gets here).
 pub fn listen(remote: Remote) -> Option<()> {
     let path = socket_path();
     if let Some(d) = path.parent() {
