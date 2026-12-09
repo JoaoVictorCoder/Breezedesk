@@ -198,6 +198,8 @@ pub fn bottom(tb: &Table) -> f64 {
     match tb.get("type").and_then(|v| v.as_str()) {
         Some("text") => y + n("size").unwrap_or(14.0) * 1.4 * n("max_lines").unwrap_or(1.0),
         Some("ring") => y + n("radius").unwrap_or(0.0),
+        // Without a height the image keeps its own size: guess from the width.
+        Some("image") => y + n("h").or(n("w")).unwrap_or(64.0),
         _ => y + n("h").unwrap_or(0.0),
     }
 }

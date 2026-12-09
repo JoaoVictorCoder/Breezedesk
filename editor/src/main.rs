@@ -177,6 +177,11 @@ fn open_external(path: &Path) {
 /// Moves a deleted widget to `.deleted` in the widgets folder instead of
 /// destroying it (Breezedesk only reads the folder itself, not sub-folders).
 fn move_to_deleted(dir: &Path, path: &Path) -> std::io::Result<()> {
+    move_to_deleted_with(dir, path, None)
+}
+
+/// Same, keeping `text` (the editor's unsaved version) as the copy when given.
+fn move_to_deleted_with(dir: &Path, path: &Path, text: Option<&str>) -> std::io::Result<()> {
     let bin = dir.join(".deleted");
     std::fs::create_dir_all(&bin)?;
     let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -186,6 +191,10 @@ fn move_to_deleted(dir: &Path, path: &Path) -> std::io::Result<()> {
     while dest.exists() {
         dest = bin.join(format!("{stem}-{secs}-{n}.toml"));
         n += 1;
+    }
+    if let Some(text) = text {
+        std::fs::write(&dest, text)?;
+        return std::fs::remove_file(path);
     }
     std::fs::rename(path, &dest).or_else(|_| std::fs::copy(path, &dest).and_then(|_| std::fs::remove_file(path)))
 }
@@ -452,7 +461,11 @@ impl Editor {
                 self.select_path(path);
             }
             None => {
-                move_to_deleted(&self.dir, path).map_err(|e| e.to_string())?;
+                // Already gone (removed outside the editor): nothing left to do.
+                match move_to_deleted(&self.dir, path) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound && path.exists() => return Err(e.to_string()),
+                    _ => {}
+                }
                 self.baseline.remove(path);
                 self.files.retain(|f| f.path != path);
                 self.reload_list();
@@ -511,7 +524,7 @@ impl Editor {
         self.commit_undo();
         let Some(f) = self.files.get(self.selected) else { return };
         let (path, text, name) = (f.path.clone(), f.text(), f.name());
-        match move_to_deleted(&self.dir, &path) {
+        match move_to_deleted_with(&self.dir, &path, Some(&text)) {
             Ok(()) => {
                 self.push_step(Step { path: path.clone(), before: Some(text), after: None });
                 self.baseline.remove(&path);
@@ -573,12 +586,13 @@ impl Editor {
             return;
         }
         self.commit_undo();
-        self.status = match pkg.install(&self.dir) {
+        let result = pkg.install(&self.dir);
+        self.status = match &result {
             Ok(n) => format!("{n} {}", t("arquivos instalados.", "files installed.")),
             Err(e) => format!("{} {e}", t("A instalação falhou:", "Installation failed:")),
         };
         // Replaced widgets are read again: unsaved edits must not overwrite them.
-        for f in self.files.iter_mut() {
+        for f in self.files.iter_mut().filter(|_| result.is_ok()) {
             let name = f.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             if conflicts.iter().any(|c| c.replace('\\', "/") == name) {
                 f.dirty = false;
@@ -1058,6 +1072,10 @@ impl Editor {
                 changed |= controls::edit_table(ui, doc.as_table_mut(), Ctx::Widget, fields::WIDGET_KEYS, &o, "widget");
             });
             egui::CollapsingHeader::new(big(t("Fundo", "Background"))).default_open(true).show(ui, |ui| {
+                // `background = { ... }` is edited as a normal [background] table.
+                if let Some(inline) = doc.get("background").and_then(|i| i.as_inline_table()).cloned() {
+                    doc["background"] = Item::Table(inline.into_table());
+                }
                 let mut has = doc.get("background").is_some_and(|i| i.is_table());
                 if ui
                     .checkbox(&mut has, t("Mostrar um fundo", "Show a background"))

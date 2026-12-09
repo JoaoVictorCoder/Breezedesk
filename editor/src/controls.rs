@@ -3,7 +3,7 @@
 
 use crate::fields::{self, Ctx, Field, Group, Kind};
 use crate::i18n::t;
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{self, RichText};
 use std::path::Path;
 use toml_edit::{DocumentMut, Item, Table, Value};
 
@@ -20,19 +20,47 @@ enum Edit {
     Remove,
 }
 
-pub fn parse_color(s: &str) -> Option<Color32> {
+/// `#RRGGBB` / `#RRGGBBAA` as separate (unmultiplied) bytes.
+pub fn parse_color(s: &str) -> Option<[u8; 4]> {
     let h = s.trim().strip_prefix('#')?;
     let b = |i: usize| u8::from_str_radix(h.get(i..i + 2)?, 16).ok();
     match h.len() {
-        6 => Some(Color32::from_rgb(b(0)?, b(2)?, b(4)?)),
-        8 => Some(Color32::from_rgba_unmultiplied(b(0)?, b(2)?, b(4)?, b(6)?)),
+        6 => Some([b(0)?, b(2)?, b(4)?, 255]),
+        8 => Some([b(0)?, b(2)?, b(4)?, b(6)?]),
         _ => None,
     }
 }
 
-fn color_hex(c: Color32) -> String {
-    let [r, g, b, a] = c.to_srgba_unmultiplied();
+fn color_hex([r, g, b, a]: [u8; 4]) -> String {
     if a == 255 { format!("#{r:02X}{g:02X}{b:02X}") } else { format!("#{r:02X}{g:02X}{b:02X}{a:02X}") }
+}
+
+// Color and alpha are converted separately: going through egui's premultiplied
+// Color32 would change the color of translucent values.
+fn to_hsva([r, g, b, a]: [u8; 4]) -> egui::ecolor::Hsva {
+    let mut h = egui::ecolor::Hsva::from_srgb([r, g, b]);
+    h.a = a as f32 / 255.0;
+    h
+}
+
+fn from_hsva(h: egui::ecolor::Hsva) -> [u8; 4] {
+    let [r, g, b] = h.to_srgb();
+    [r, g, b, (h.a.clamp(0.0, 1.0) * 255.0).round() as u8]
+}
+
+/// Color picker for a hex color in `text`. Works on unmultiplied values, so a
+/// translucent color keeps its hue. Returns true if changed.
+fn color_button(ui: &mut egui::Ui, text: &mut String) -> bool {
+    let Some(c) = parse_color(text) else { return false };
+    let mut hsva = to_hsva(c);
+    if egui::color_picker::color_edit_button_hsva(ui, &mut hsva, egui::color_picker::Alpha::OnlyBlend).changed() {
+        let new = from_hsva(hsva);
+        if new != c {
+            *text = color_hex(new);
+            return true;
+        }
+    }
+    false
 }
 
 /// Replaces a value but keeps its comments/spacing.
@@ -146,7 +174,7 @@ fn is_alias_in_use(table: &Table, ctx: Ctx, k: &str) -> bool {
         "max_width" => "wrap",
         _ => return false,
     };
-    matches!(ctx, Ctx::Element(_)) && !table.contains_key(canonical)
+    matches!(ctx, Ctx::Element(t) if fields::type_keys(t).contains(&canonical)) && !table.contains_key(canonical)
 }
 
 fn field_row(ui: &mut egui::Ui, table: &mut Table, ctx: Ctx, name: &str, field: &Field, o: &Opts, id: &str) -> bool {
@@ -170,7 +198,11 @@ fn field_row(ui: &mut egui::Ui, table: &mut Table, ctx: Ctx, name: &str, field: 
             if field.kind == Kind::Action {
                 edit = control(ui, key, field.kind, &Value::from(""), o);
             } else if ui.button(t("+ Adicionar", "+ Add")).clicked() {
-                edit = Some(Edit::Set(fields::starter_value(name, field.kind)));
+                edit = match field.kind {
+                    // An empty file name would be a real (broken) value: pick the file first.
+                    Kind::File(exts) => pick_file(exts, t("Arquivo", "File"), o, true).map(|p| Edit::Set(p.into())),
+                    _ => Some(Edit::Set(fields::starter_value(name, field.kind))),
+                };
             }
         }
     });
@@ -254,7 +286,7 @@ fn control(ui: &mut egui::Ui, key: &str, kind: Kind, v: &Value, o: &Opts) -> Opt
         }
         (Kind::Int | Kind::Float, Value::Integer(_) | Value::Float(_)) => {
             let mut n = num(v).unwrap_or(0.0);
-            let float = matches!(v, Value::Float(_)) || key == "scale";
+            let float = matches!(v, Value::Float(_)) || kind == Kind::Float;
             let mut dv = egui::DragValue::new(&mut n).speed(if float { 0.05 } else { 1.0 });
             if !float {
                 dv = dv.fixed_decimals(0);
@@ -274,14 +306,14 @@ fn control(ui: &mut egui::Ui, key: &str, kind: Kind, v: &Value, o: &Opts) -> Opt
         }
         (Kind::Opacity255, Value::Integer(i)) => {
             let mut pct = (*i.value() as f64 * 100.0 / 255.0).round();
-            if ui.add(egui::Slider::new(&mut pct, 0.0..=100.0).suffix(" %").integer()).changed() {
+            if ui.add(egui::Slider::new(&mut pct, 0.0..=100.0).suffix(" %").integer().clamping(egui::SliderClamping::Never)).changed() {
                 return set(((pct * 255.0 / 100.0).round() as i64).into());
             }
             None
         }
         (Kind::Opacity1, Value::Integer(_) | Value::Float(_)) => {
             let mut pct = (num(v).unwrap_or(1.0) * 100.0).round();
-            if ui.add(egui::Slider::new(&mut pct, 0.0..=100.0).suffix(" %").integer()).changed() {
+            if ui.add(egui::Slider::new(&mut pct, 0.0..=100.0).suffix(" %").integer().clamping(egui::SliderClamping::Never)).changed() {
                 return set((pct / 100.0).into());
             }
             None
@@ -298,12 +330,7 @@ fn control(ui: &mut egui::Ui, key: &str, kind: Kind, v: &Value, o: &Opts) -> Opt
             let mut text = s.value().clone();
             let mut changed = false;
             ui.horizontal(|ui| {
-                if let Some(mut c) = parse_color(&text) {
-                    if egui::color_picker::color_edit_button_srgba(ui, &mut c, egui::color_picker::Alpha::OnlyBlend).changed() {
-                        text = color_hex(c);
-                        changed = true;
-                    }
-                }
+                changed |= color_button(ui, &mut text);
                 changed |= ui
                     .add(sized(egui::TextEdit::singleline(&mut text), 110.0))
                     .on_hover_text(t("#RRGGBB ou #RRGGBBAA (AA = transparência), ou uma expressão.", "#RRGGBB or #RRGGBBAA (AA = transparency), or an expression."))
@@ -508,12 +535,7 @@ fn raw(ui: &mut egui::Ui, key: &str, v: &mut Value) -> Option<Value> {
             let mut text = s.value().clone();
             let mut changed = false;
             ui.horizontal(|ui| {
-                if let Some(mut c) = parse_color(&text) {
-                    if egui::color_picker::color_edit_button_srgba(ui, &mut c, egui::color_picker::Alpha::OnlyBlend).changed() {
-                        text = color_hex(c);
-                        changed = true;
-                    }
-                }
+                changed |= color_button(ui, &mut text);
                 let w = text_width(ui);
                 let edit = if text.contains('\n') { egui::TextEdit::multiline(&mut text).desired_rows(2) } else { egui::TextEdit::singleline(&mut text) };
                 changed |= ui.add(sized(edit, w)).changed();
@@ -553,10 +575,23 @@ mod tests {
     }
 
     #[test]
+    fn translucent_colors_keep_their_hue() {
+        let c = parse_color("#5AC8FA10").unwrap();
+        assert_eq!(c, [0x5A, 0xC8, 0xFA, 0x10]);
+        assert_eq!(color_hex(c), "#5AC8FA10");
+        assert_eq!(from_hsva(to_hsva(c)), c);
+        let clear = parse_color("#10101800").unwrap();
+        assert_eq!(from_hsva(to_hsva(clear)), clear);
+    }
+
+    #[test]
     fn old_names_are_not_listed_twice() {
         let doc: DocumentMut = "type = \"bar\"\nsource = \"cpu\"\n".parse().unwrap();
         assert!(is_alias_in_use(doc.as_table(), Ctx::Element("bar"), "source"));
         let doc: DocumentMut = "type = \"bar\"\nsource = \"cpu\"\nvalue = \"ram\"\n".parse().unwrap();
         assert!(!is_alias_in_use(doc.as_table(), Ctx::Element("bar"), "source"));
+        // A text has no "value": its "source" stays visible under Advanced.
+        let doc: DocumentMut = "type = \"text\"\nsource = \"cpu\"\n".parse().unwrap();
+        assert!(!is_alias_in_use(doc.as_table(), Ctx::Element("text"), "source"));
     }
 }
