@@ -1,8 +1,16 @@
 # Breezedesk
 
+[![Latest release](https://img.shields.io/github/v/release/JoaoVictorCoder/Breezedesk)](https://github.com/JoaoVictorCoder/Breezedesk/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/JoaoVictorCoder/Breezedesk/blob/main/LICENSE)
+[![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6.svg)](https://github.com/JoaoVictorCoder/Breezedesk/releases/latest)
+[![Linux](https://img.shields.io/badge/Linux-KDE%20%7C%20GNOME%20%7C%20Hyprland%20%7C%20COSMIC-FCC624.svg)](https://github.com/JoaoVictorCoder/Breezedesk/releases/latest)
+[![Made with Rust](https://img.shields.io/badge/Made%20with-Rust-orange.svg)](https://www.rust-lang.org/)
+
 Lightweight desktop widgets for **Windows and Linux** (KDE Plasma, GNOME, Hyprland, COSMIC and others), in the spirit of Rainmeter, written in Rust and built to use as little CPU and RAM as possible.
 
-**Website:** https://joaovictorcoder.github.io/Breezedesk/
+**~3.5 MB · draws a widget in under 0.5 ms · no ads, no account, no tracking · free and open source.**
+
+**Website:** https://joaovictorcoder.github.io/Breezedesk/ — **Download:** [Windows and Linux](https://github.com/JoaoVictorCoder/Breezedesk/releases/latest)
 
 > Breezedesk was called **Plume** until version 0.6. Installed copies update and move their widgets and settings automatically; `.plume` packages and `plume.*` in Lua scripts keep working.
 
@@ -85,7 +93,7 @@ Installed copies check GitHub for a new release 20 seconds after starting and th
 - **Tray icon:** left click shows/hides all widgets; right click opens the menu.
 - **Menu** (tray icon or right click on a widget): *Show/Hide widgets*, *Widgets* (show/hide each one), *Lock positions*, *Edit widgets...*, *Reload widgets*, *Open widgets folder*, *Install example widgets*, *Open log*, *Start with Windows*, *Check for updates*, *Automatic updates* and *Exit*.
 - **Drag:** drag any part of a widget that is not clickable. It snaps to screen edges and other widgets (hold **Shift** to place it freely). Positions and hidden widgets are saved in `widgets\breezedesk.state`.
-- **Edit visually:** *Edit widgets...* opens Breezedesk Editor (also in the Start menu). With *Auto-save* on, changes appear on the desktop while you edit.
+- **Edit visually:** *Edit widgets...* opens Breezedesk Editor (also in the Start menu). *New widget* starts from a template, *Add element* adds texts, bars, gauges, images..., and every setting has a clear name and a hint (in Portuguese or English). With *Auto-save* on, changes appear on the desktop while you edit, and Ctrl+Z undoes them. Advanced settings stay available under *Advanced*.
 - **Packages:** double-click a `.breeze` file (or a `.plume` file from before the rename) to install its widgets (you are asked first). In the editor, *Export as package...* creates one from a widget, with its script and images.
 - **Errors** in widget files show up as a notification and are written to `widgets\breezedesk.log`.
 - **Other folder:** `breezedesk.exe C:\my\widgets` uses that folder instead.
@@ -267,23 +275,25 @@ function clicked() breezedesk.set("count", (breezedesk.get("count") or 0) + 1) e
 | `installer/breezedesk.nsi` | Windows installer (NSIS) |
 | `installer/linux/` | Linux `install.sh` and icon |
 | `scripts/` | Version picking and packaging (used by the workflows) |
-| `.github/workflows/` | CI on `dev`, releases on `main` |
+| `.github/workflows/` | CI on `dev` and on pull requests, releases on version tags, website on `main` |
 
 ## Development
 ### Branches and releases
 | Branch | What happens on push |
 |---|---|
 | `dev` | **CI** builds and tests on Windows and Linux. The installer, the portable zip and the Linux archive are attached to the workflow run as an artifact (*Actions* → the run → *Artifacts*). Users are not affected, and these dev builds never update themselves. |
-| `main` | **Release**: builds, tests and publishes a GitHub release. Installed copies update to it automatically. |
+| `main` | Released code. Changes to `site/` publish the website. Pushing to `main` does **not** make a release. |
+| tag `vX.Y.Z` | **Release**: builds, tests and publishes a GitHub release. Installed copies update to it automatically. |
 
 Day-to-day flow:
 1. Work and push on `dev`, then test the build from the CI artifact.
-2. When it is good, open a pull request `dev` → `main`. CI runs on the PR, and merging it publishes the release.
+2. When it is good, open a pull request `dev` → `main`. CI runs on the PR.
+3. To release, tag the merged `main`: `git tag vX.Y.Z && git push origin vX.Y.Z` (or run the Release workflow by hand, which picks the version).
 
 To protect `main` from direct pushes, go to *Settings* → *Branches* → add a rule for `main` with *Require a pull request before merging*.
 
 ### Version numbers
-The release workflow uses the version in `Cargo.toml` if no release has it yet. Otherwise it releases the latest version with the last number + 1. Bugfix releases need no change. For new features or breaking changes, bump `version` in `Cargo.toml` (e.g. `0.5.3` → `0.6.0`) in the pull request.
+A pushed tag `vX.Y.Z` releases that version. When the workflow is run by hand, it uses the version in `Cargo.toml` if no release has it yet. Otherwise it releases the latest version with the last number + 1. Bugfix releases need no change. For new features or breaking changes, bump `version` in `Cargo.toml` (e.g. `0.5.3` → `0.6.0`) in the pull request.
 
 ### Building
 On Windows: `cargo build --release` (needs the *Desktop development with C++* tools).

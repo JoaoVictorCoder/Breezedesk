@@ -3,7 +3,9 @@
 use crate::config::{Align, ColorSpec, Element, Expr, Kind, Rgba};
 use crate::metrics::Metrics;
 use crate::web::Web;
-use crate::widget::{Ctx, ElState, Widget};
+use crate::expr::{Env, Value};
+use crate::widget::{ElState, Widget};
+use std::cell::{Cell, RefCell};
 use ab_glyph::{Font as _, FontVec, ScaleFont as _};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -288,9 +290,61 @@ pub fn is_live(el: &Element) -> bool {
     matches!(el.kind, Kind::Spectrum { .. })
 }
 
+// ------------------------------------------------------- skipping frames
+
+/// What a frame read from its environment: each variable and host function
+/// call with the value it gave. When they all give the same values again, the
+/// widget would draw the same picture, so drawing it can be skipped (most
+/// seconds, for most widgets: a clock showing minutes, a disk gauge...).
+#[derive(Default)]
+pub struct Deps {
+    vars: Vec<(String, Option<Value>)>,
+    calls: Vec<(String, Vec<Value>, Option<Value>)>,
+}
+
+impl Deps {
+    /// True while every value read by the last frame is still the same.
+    pub fn unchanged(&self, env: &dyn Env) -> bool {
+        self.vars.iter().all(|(n, v)| env.var(n) == *v) && self.calls.iter().all(|(n, a, v)| env.call(n, a) == *v)
+    }
+}
+
+/// An environment that remembers what was read through it.
+struct Recorder<'a> {
+    inner: &'a dyn Env,
+    deps: RefCell<Deps>,
+    /// False once something that cannot be asked twice was used (`lua()`).
+    pure: Cell<bool>,
+}
+
+impl Env for Recorder<'_> {
+    fn var(&self, name: &str) -> Option<Value> {
+        let v = self.inner.var(name);
+        let mut d = self.deps.borrow_mut();
+        if !d.vars.iter().any(|(n, _)| n == name) {
+            d.vars.push((name.to_string(), v.clone()));
+        }
+        v
+    }
+
+    fn call(&self, name: &str, args: &[Value]) -> Option<Value> {
+        if name == "lua" {
+            // A Lua function may keep state or have side effects: always draw.
+            self.pure.set(false);
+            return self.inner.call(name, args);
+        }
+        let v = self.inner.call(name, args);
+        let mut d = self.deps.borrow_mut();
+        if !d.calls.iter().any(|(n, a, _)| n == name && a == args) {
+            d.calls.push((name.to_string(), args.to_vec(), v.clone()));
+        }
+        v
+    }
+}
+
 /// Everything a draw call needs besides the element itself.
 struct Painter<'a> {
-    ctx: &'a Ctx<'a>,
+    ctx: &'a dyn Env,
     wd: &'a Widget,
     m: &'a Metrics,
     /// Logical → device pixels (monitor DPI × widget scale).
@@ -312,14 +366,32 @@ pub fn render(
     scale: f32,
     layer: Layer,
 ) -> bool {
+    render_recorded(w, pm, m, web, fonts, images, scale, layer).0
+}
+
+/// Like [`render`], and also returns what the frame read (`None` when the frame
+/// can't be skipped even if those values stay the same).
+#[allow(clippy::too_many_arguments)]
+pub fn render_recorded(
+    w: &mut Widget,
+    pm: &mut Pixmap,
+    m: &Metrics,
+    web: &Web,
+    fonts: &mut Fonts,
+    images: &mut Images,
+    scale: f32,
+    layer: Layer,
+) -> (bool, Option<Deps>) {
     let s = if scale > 0.0 { scale } else { 1.0 };
     if layer != Layer::Live {
         pm.fill(tiny_skia::Color::TRANSPARENT);
     }
     let mut states = std::mem::take(&mut w.states);
     let mut animating = false;
+    let deps;
     {
-        let ctx = w.ctx(m, web);
+        let wctx = w.ctx(m, web);
+        let ctx = Recorder { inner: &wctx, deps: RefCell::default(), pure: Cell::new(true) };
         let p = Painter { ctx: &ctx, wd: w, m, s, base: Transform::from_scale(s, s), now: std::time::Instant::now() };
         if layer != Layer::Live {
             if let Some(bg) = &w.cfg.background {
@@ -348,9 +420,22 @@ pub fn render(
             st.bounds = b;
             animating |= anim;
         }
+        deps = ctx.pure.get().then(|| ctx.deps.take());
     }
     w.states = states;
-    animating
+    (animating, deps)
+}
+
+/// Where an animation is at `now`: (value, still running).
+pub fn anim_value(st: &ElState, ms: u32, now: std::time::Instant) -> (f32, bool) {
+    let start = st.anim_start.unwrap_or(now);
+    let t = now.saturating_duration_since(start).as_secs_f32() * 1000.0 / ms.max(1) as f32;
+    if t >= 1.0 {
+        (st.anim_to, false)
+    } else {
+        let e = 1.0 - (1.0 - t).powi(3);
+        (st.anim_from + (st.anim_to - st.anim_from) * e, true)
+    }
 }
 
 /// Value shown by an animated bar/ring: slides from the old to the new value
@@ -363,16 +448,7 @@ fn animated(st: &mut ElState, ms: u32, target: f32, now: std::time::Instant) -> 
         st.anim_start = now.checked_sub(std::time::Duration::from_secs(60)).or(Some(now));
         return (target, false);
     }
-    let current = |st: &ElState| -> (f32, bool) {
-        let start = st.anim_start.unwrap_or(now);
-        let t = now.saturating_duration_since(start).as_secs_f32() * 1000.0 / ms as f32;
-        if t >= 1.0 {
-            (st.anim_to, false)
-        } else {
-            let e = 1.0 - (1.0 - t).powi(3);
-            (st.anim_from + (st.anim_to - st.anim_from) * e, true)
-        }
-    };
+    let current = |st: &ElState| anim_value(st, ms, now);
     if (target - st.anim_to).abs() > 1e-4 {
         st.anim_from = current(st).0;
         st.anim_to = target;
@@ -433,6 +509,7 @@ impl Painter<'_> {
                     if let Some(path) = rounded_rect(*x, *y, *w, *h, *radius) {
                         fill(pm, &path, background.resolve(ctx), t);
                     }
+                    st.anim_px = if *vertical { h } else { w } * s;
                     let (f, anim) = animated(st, el.animate, self.frac(value, min, max), self.now);
                     animating = anim;
                     let path = if *vertical {
@@ -487,6 +564,7 @@ impl Painter<'_> {
                     if let Some(path) = arc(*x, *y, *radius, *start, *sweep) {
                         stroke(pm, &path, background.resolve(ctx), *thickness, cap, t);
                     }
+                    st.anim_px = r * sweep.abs().to_radians() * s;
                     let (f, anim) = animated(st, el.animate, self.frac(value, min, max), self.now);
                     animating = anim;
                     if f > 0.0 {
