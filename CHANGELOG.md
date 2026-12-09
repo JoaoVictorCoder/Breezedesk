@@ -2,6 +2,10 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+### Changed
+- Much lower CPU use at rest: a widget is only drawn again when something it shows changed (each frame remembers the values it read; when they are all the same, the frame is skipped). Animation frames that would move a bar or ring by less than half a pixel are skipped too, and a frame is compared with the last one using a faster hash. With the example widgets, idle CPU went from about 4.5% to about 1% of one core.
+
 ## [0.8.0] - 2026-12-06
 ### Added
 - **Linux version**, for KDE Plasma, GNOME, Hyprland, COSMIC and other desktops (`Breezedesk-linux-x86_64.tar.gz` / `-aarch64`, installed with `install.sh`, no root needed).

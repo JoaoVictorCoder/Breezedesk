@@ -85,11 +85,17 @@ pub struct Canvas {
     base_at: Option<Instant>,
     last_frame: u64,
     pub animating: bool,
+    /// What the last frame read, and everything else it depended on (hover,
+    /// opacity, graph history...): when both are unchanged the frame is too.
+    deps: Option<render::Deps>,
+    /// Same for the visualizer layer drawn over the base image.
+    live_deps: Option<render::Deps>,
+    inputs: u64,
 }
 
 impl Canvas {
     pub fn new(w: u32, h: u32) -> Option<Canvas> {
-        Some(Canvas { pixmap: Pixmap::new(w.max(1), h.max(1))?, base: None, base_at: None, last_frame: 0, animating: false })
+        Some(Canvas { pixmap: Pixmap::new(w.max(1), h.max(1))?, base: None, base_at: None, last_frame: 0, animating: false, deps: None, live_deps: None, inputs: 0 })
     }
 
     /// Draws the widget. `update` = after new data (otherwise hover/animation).
@@ -97,31 +103,37 @@ impl Canvas {
     #[allow(clippy::too_many_arguments)]
     pub fn draw(&mut self, w: &mut Widget, m: &Metrics, web: &Web, fonts: &mut Fonts, images: &mut Images, scale: f32, update: bool, opacity: u8) -> bool {
         let has_live = w.cfg.elements.iter().any(render::is_live);
+        let inputs = inputs(w, m, opacity);
+        // (While an animation runs, `inputs` tracks where it is drawn, to the half pixel.)
+        if inputs == self.inputs && self.base_at.is_some() == has_live {
+            let ctx = w.ctx(m, web);
+            let same = |d: &Option<render::Deps>| d.as_ref().is_some_and(|d| d.unchanged(&ctx));
+            if same(&self.deps) && (!has_live || same(&self.live_deps)) {
+                return false; // same values in, same picture out: nothing to draw
+            }
+        }
+        self.inputs = inputs;
         self.animating = if has_live {
             // Redraw the slow part only now and then; the visualizer on top every frame.
             let stale = self.base_at.is_none_or(|t| t.elapsed().as_millis() >= BASE_REFRESH_MS) || !update;
             let mut anim = self.animating;
             if stale || self.base.is_none() {
                 let mut base = self.base.take().unwrap_or_else(|| self.pixmap.clone());
-                anim = render::render(w, &mut base, m, web, fonts, images, scale, render::Layer::Base);
+                (anim, self.deps) = render::render_recorded(w, &mut base, m, web, fonts, images, scale, render::Layer::Base);
                 self.base = Some(base);
                 self.base_at = Some(Instant::now());
             }
             if let Some(base) = &self.base {
                 self.pixmap.data_mut().copy_from_slice(base.data());
             }
-            render::render(w, &mut self.pixmap, m, web, fonts, images, scale, render::Layer::Live);
+            self.live_deps = render::render_recorded(w, &mut self.pixmap, m, web, fonts, images, scale, render::Layer::Live).1;
             anim
         } else {
-            render::render(w, &mut self.pixmap, m, web, fonts, images, scale, render::Layer::All)
+            let anim;
+            (anim, self.deps) = render::render_recorded(w, &mut self.pixmap, m, web, fonts, images, scale, render::Layer::All);
+            anim
         };
-        let frame = {
-            use std::hash::{Hash, Hasher};
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            self.pixmap.data().hash(&mut h);
-            opacity.hash(&mut h);
-            h.finish()
-        };
+        let frame = frame_hash(self.pixmap.data(), opacity);
         if frame == self.last_frame {
             return false;
         }
@@ -133,5 +145,147 @@ impl Canvas {
     #[cfg_attr(windows, allow(dead_code))]
     pub fn invalidate(&mut self) {
         self.last_frame = 0;
+        self.deps = None;
+        self.live_deps = None;
+    }
+}
+
+/// What a frame depends on besides the values it reads through expressions.
+fn inputs(w: &Widget, m: &Metrics, opacity: u8) -> u64 {
+    use crate::config::Kind;
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (w.hovered, w.mouse_over, opacity).hash(&mut h);
+    let mut cover = false;
+    let now = Instant::now();
+    for (el, st) in w.cfg.elements.iter().zip(&w.states) {
+        if el.animate > 0 && st.anim_start.is_some() {
+            // An animation frame that moves the bar by less than half a pixel looks
+            // the same as the last one (the ease-out spends most frames there).
+            let (v, running) = render::anim_value(st, el.animate, now);
+            (running, (v * st.anim_px * 2.0).round() as i64).hash(&mut h);
+        }
+        match el.kind {
+            Kind::Graph { .. } => st.history.iter().for_each(|v| v.to_bits().hash(&mut h)),
+            Kind::Image { .. } => cover = true,
+            // The visualizer reads the audio directly; silence gives the same bars.
+            Kind::Spectrum { bars, .. } => m.audio.bands(bars.clamp(1, 256)).iter().for_each(|v| v.to_bits().hash(&mut h)),
+            // Today's day is highlighted without going through an expression.
+            Kind::Calendar { .. } => chrono::Local::now().date_naive().hash(&mut h),
+            _ => {}
+        }
+    }
+    if cover {
+        m.media.info().cover_id.hash(&mut h); // `media:cover` changes behind the same path
+    }
+    h.finish()
+}
+
+/// A quick fingerprint of a frame (it runs over every pixel, so SipHash, the
+/// default hasher, is too slow here; this one does 8 bytes per step).
+fn frame_hash(data: &[u8], opacity: u8) -> u64 {
+    const K: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut h = K ^ opacity as u64 ^ (data.len() as u64).rotate_left(32);
+    let mut chunks = data.chunks_exact(8);
+    for c in &mut chunks {
+        let v = u64::from_le_bytes(c.try_into().unwrap());
+        h = (h ^ v).wrapping_mul(K).rotate_left(29);
+    }
+    for &b in chunks.remainder() {
+        h = (h ^ b as u64).wrapping_mul(K).rotate_left(29);
+    }
+    // Final mix, so every input bit reaches every output bit.
+    h ^= h >> 33;
+    h = h.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
+    h ^ (h >> 33)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::widget::Var;
+
+    #[test]
+    fn unchanged_frames_are_skipped() {
+        let cfg = toml::from_str(
+            r##"
+            name = "t"
+            width = 60
+            height = 20
+            [variables]
+            n = 1
+            [[element]]
+            type = "bar"
+            x = 0
+            y = 0
+            w = 60
+            h = 20
+            value = "n"
+            max = 10
+            color = "#FFFFFF"
+            "##,
+        )
+        .unwrap();
+        let (m, web) = (Metrics::new(), Web::default());
+        let (mut w, errors) = Widget::new(cfg, &m);
+        assert!(errors.is_empty(), "{errors:?}");
+        let (mut fonts, mut images) = (Fonts::default(), Images::default());
+        let mut c = Canvas::new(60, 20).unwrap();
+        let mut draw = |w: &mut Widget, c: &mut Canvas| {
+            w.update(&m, &web);
+            c.draw(w, &m, &web, &mut fonts, &mut images, 1.0, true, 255)
+        };
+        assert!(draw(&mut w, &mut c)); // first frame
+        assert!(!draw(&mut w, &mut c)); // same value: skipped
+        let before = c.pixmap.data().to_vec();
+        w.overrides.insert("n".into(), Var::V(crate::expr::Value::Num(5.0, 0)));
+        assert!(draw(&mut w, &mut c)); // the value changed: drawn again
+        assert_ne!(before, c.pixmap.data());
+        c.invalidate();
+        assert!(draw(&mut w, &mut c)); // a re-created window always gets a frame
+    }
+
+    #[test]
+    fn animations_still_finish() {
+        let cfg = toml::from_str(
+            r##"
+            name = "t"
+            width = 100
+            height = 10
+            [[element]]
+            type = "bar"
+            x = 0
+            y = 0
+            w = 100
+            h = 10
+            value = "n"
+            max = 100
+            animate = 100
+            color = "#FFFFFF"
+            "##,
+        )
+        .unwrap();
+        let (m, web) = (Metrics::new(), Web::default());
+        let (mut w, _) = Widget::new(cfg, &m);
+        let (mut fonts, mut images) = (Fonts::default(), Images::default());
+        let mut c = Canvas::new(100, 10).unwrap();
+        w.overrides.insert("n".into(), Var::V(crate::expr::Value::Num(0.0, 0)));
+        w.update(&m, &web);
+        assert!(c.draw(&mut w, &m, &web, &mut fonts, &mut images, 1.0, true, 255));
+        w.overrides.insert("n".into(), Var::V(crate::expr::Value::Num(100.0, 0)));
+        w.update(&m, &web);
+        c.draw(&mut w, &m, &web, &mut fonts, &mut images, 1.0, true, 255); // starts at 0
+        assert!(c.animating);
+        let (mut frames, start) = (0, Instant::now());
+        while c.animating && start.elapsed().as_millis() < 1000 {
+            std::thread::sleep(std::time::Duration::from_millis(16));
+            frames += c.draw(&mut w, &m, &web, &mut fonts, &mut images, 1.0, false, 255) as u32;
+        }
+        assert!(!c.animating, "the animation must end");
+        assert!(frames > 2, "the bar must move in steps ({frames} frames)");
+        // The last frame shows the full bar.
+        let px = |x: usize| c.pixmap.data()[(5 * 100 + x) * 4 + 3];
+        assert_eq!(px(99), 255);
+        assert!(!c.draw(&mut w, &m, &web, &mut fonts, &mut images, 1.0, false, 255));
     }
 }
