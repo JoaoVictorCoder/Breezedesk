@@ -85,7 +85,7 @@ Installed copies check GitHub for a new release 20 seconds after starting and th
 - **Tray icon:** left click shows/hides all widgets; right click opens the menu.
 - **Menu** (tray icon or right click on a widget): *Show/Hide widgets*, *Widgets* (show/hide each one), *Lock positions*, *Edit widgets...*, *Reload widgets*, *Open widgets folder*, *Install example widgets*, *Open log*, *Start with Windows*, *Check for updates*, *Automatic updates* and *Exit*.
 - **Drag:** drag any part of a widget that is not clickable. It snaps to screen edges and other widgets (hold **Shift** to place it freely). Positions and hidden widgets are saved in `widgets\breezedesk.state`.
-- **Edit visually:** *Edit widgets...* opens Breezedesk Editor (also in the Start menu). With *Auto-save* on, changes appear on the desktop while you edit.
+- **Edit visually:** *Edit widgets...* opens Breezedesk Editor (also in the Start menu). *New widget* starts from a template, *Add element* adds texts, bars, gauges, images..., and every setting has a clear name and a hint (in Portuguese or English). With *Auto-save* on, changes appear on the desktop while you edit, and Ctrl+Z undoes them. Advanced settings stay available under *Advanced*.
 - **Packages:** double-click a `.breeze` file (or a `.plume` file from before the rename) to install its widgets (you are asked first). In the editor, *Export as package...* creates one from a widget, with its script and images.
 - **Errors** in widget files show up as a notification and are written to `widgets\breezedesk.log`.
 - **Other folder:** `breezedesk.exe C:\my\widgets` uses that folder instead.

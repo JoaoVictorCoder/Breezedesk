@@ -2,6 +2,18 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+### Changed
+- **Breezedesk Editor is much easier to use**, without losing anything for advanced users:
+  - Settings have clear names and hints (hover a name), in **Portuguese or English** (from the system language, changeable under *More options*), grouped into *Content*, *Position and size*, *Appearance*, *Clicks and hover* and *Advanced*.
+  - Every setting of an element is shown with Breezedesk's default value, so there is no "Add setting" list to search; *×* puts a setting back to its default.
+  - The right control for each value: opacity in %, update interval in seconds, lists of data ("CPU usage", "RAM usage"...), common click actions ("Open a website", "Music: next"...), *Browse...* for images, fonts and scripts, and *Insert data* for texts (time, date, CPU, music...).
+  - **Undo / Redo** (Ctrl+Z / Ctrl+Y, also buttons), including creating and deleting widgets. Deleted widgets are kept in a `.deleted` folder.
+  - **New widget** opens a gallery of templates (clock, PC usage, CPU gauge, music, calendar, note, blank).
+  - **Add element** shows cards with a description of each element; new elements look good right away, go below the others, and the widget grows to fit them.
+  - A short introduction on first start, a friendly page when there are no widgets yet, *Duplicate* for widgets and elements.
+  - Advanced users: settings the editor does not know are still shown under *Advanced*, expressions still work in every field, *Show technical names* shows the `.toml` names, and *Open in a text editor* stays.
+
 ## [0.8.0] - 2026-12-06
 ### Added
 - **Linux version**, for KDE Plasma, GNOME, Hyprland, COSMIC and other desktops (`Breezedesk-linux-x86_64.tar.gz` / `-aarch64`, installed with `install.sh`, no root needed).
