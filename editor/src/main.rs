@@ -347,17 +347,30 @@ impl Editor {
     fn reload_list(&mut self) {
         let current = self.files.get(self.selected).map(|f| f.path.clone());
         let mut old: HashMap<PathBuf, WidgetFile> = self.files.drain(..).map(|f| (f.path.clone(), f)).collect();
+        let mut files = Vec::new();
         for p in list_widgets_paths(&self.dir) {
             let f = match old.remove(&p) {
                 Some(f) if f.dirty => f,
                 _ => WidgetFile::load(p),
             };
             if !f.dirty {
-                self.baseline.insert(f.path.clone(), f.text());
+                self.set_baseline_from_disk(&f.path, f.text());
             }
-            self.files.push(f);
+            files.push(f);
         }
+        self.files = files;
         self.selected = current.and_then(|p| self.files.iter().position(|f| f.path == p)).unwrap_or(0);
+    }
+
+    /// Records the content of a file read from disk. If it changed outside the
+    /// editor, its old undo steps no longer apply and are dropped (undoing
+    /// them would overwrite the outside change).
+    fn set_baseline_from_disk(&mut self, path: &Path, text: String) {
+        if self.baseline.get(path).is_some_and(|old| *old != text) {
+            self.undo.retain(|s| s.path != path);
+            self.redo.retain(|s| s.path != path);
+        }
+        self.baseline.insert(path.to_path_buf(), text);
     }
 
     fn select_path(&mut self, path: &Path) {
@@ -550,12 +563,15 @@ impl Editor {
             }
         }
         let body = doc.to_string();
-        if std::fs::write(&path, &body).is_ok() {
-            self.baseline.insert(path.clone(), body.clone());
-            self.push_step(Step { path: path.clone(), before: None, after: Some(body) });
-            self.reload_list();
-            self.select_path(&path);
-            self.status = format!("{} \"{name}\".", t("Cópia criada:", "Copy created:"));
+        match std::fs::write(&path, &body) {
+            Ok(()) => {
+                self.baseline.insert(path.clone(), body.clone());
+                self.push_step(Step { path: path.clone(), before: None, after: Some(body) });
+                self.reload_list();
+                self.select_path(&path);
+                self.status = format!("{} \"{name}\".", t("Cópia criada:", "Copy created:"));
+            }
+            Err(e) => self.status = format!("{} {e}", t("Não foi possível duplicar:", "Could not duplicate:")),
         }
     }
 
@@ -602,6 +618,13 @@ impl Editor {
     }
 
     fn export_package(&mut self) {
+        // The package is made from the file on disk: save unsaved edits first.
+        if let Some(f) = self.files.get_mut(self.selected).filter(|f| f.dirty) {
+            if let Err(e) = f.save() {
+                self.status = format!("{} {e}", t("Não foi possível salvar:", "Could not save:"));
+                return;
+            }
+        }
         let Some(f) = self.files.get(self.selected) else { return };
         let Some(rel) = f.path.file_name().map(PathBuf::from) else { return };
         let Some(out) = rfd::FileDialog::new()
@@ -628,12 +651,16 @@ impl Editor {
             self.reload_list();
             return;
         }
+        let mut reloaded = Vec::new();
         for f in self.files.iter_mut().filter(|f| !f.dirty) {
             let m = std::fs::metadata(&f.path).and_then(|m| m.modified()).ok();
             if m != f.modified {
                 *f = WidgetFile::load(f.path.clone());
-                self.baseline.insert(f.path.clone(), f.text());
+                reloaded.push((f.path.clone(), f.text()));
             }
+        }
+        for (path, text) in reloaded {
+            self.set_baseline_from_disk(&path, text);
         }
     }
 
@@ -1072,11 +1099,8 @@ impl Editor {
                 changed |= controls::edit_table(ui, doc.as_table_mut(), Ctx::Widget, fields::WIDGET_KEYS, &o, "widget");
             });
             egui::CollapsingHeader::new(big(t("Fundo", "Background"))).default_open(true).show(ui, |ui| {
-                // `background = { ... }` is edited as a normal [background] table.
-                if let Some(inline) = doc.get("background").and_then(|i| i.as_inline_table()).cloned() {
-                    doc["background"] = Item::Table(inline.into_table());
-                }
-                let mut has = doc.get("background").is_some_and(|i| i.is_table());
+                let inline = doc.get("background").and_then(|i| i.as_inline_table()).cloned();
+                let mut has = doc.get("background").is_some_and(|i| i.is_table()) || inline.is_some();
                 if ui
                     .checkbox(&mut has, t("Mostrar um fundo", "Show a background"))
                     .on_hover_text(t("Sem fundo, só os elementos aparecem.", "Without a background, only the elements are shown."))
@@ -1094,6 +1118,14 @@ impl Editor {
                 }
                 if let Some(bg) = doc.get_mut("background").and_then(|i| i.as_table_mut()) {
                     changed |= controls::edit_table(ui, bg, Ctx::Background, fields::BACKGROUND_KEYS, &o, "background");
+                } else if let Some(inline) = inline.filter(|_| has) {
+                    // `background = { ... }`: edited as a table, written back inline,
+                    // and the file is left as it is until something changes.
+                    let mut tb = inline.into_table();
+                    if controls::edit_table(ui, &mut tb, Ctx::Background, fields::BACKGROUND_KEYS, &o, "background") {
+                        doc["background"] = Item::Value(toml_edit::Value::InlineTable(tb.into_inline_table()));
+                        changed = true;
+                    }
                 }
             });
             egui::CollapsingHeader::new(big(t("Elementos", "Elements"))).default_open(true).show(ui, |ui| {

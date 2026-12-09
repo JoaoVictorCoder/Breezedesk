@@ -215,6 +215,12 @@ fn field_row(ui: &mut egui::Ui, table: &mut Table, ctx: Ctx, name: &str, field: 
     } else {
         ui.label("");
     }
+    // Clearing an optional file setting removes it ("" would be loaded as a path).
+    if let Some(Edit::Set(Value::String(s))) = &edit {
+        if s.value().trim().is_empty() && !field.required && matches!(field.kind, Kind::File(_) | Kind::Font) {
+            edit = Some(Edit::Remove);
+        }
+    }
     match edit {
         Some(Edit::Set(v)) => {
             match table.get_mut(key).and_then(|i| i.as_value_mut()) {
@@ -286,11 +292,11 @@ fn control(ui: &mut egui::Ui, key: &str, kind: Kind, v: &Value, o: &Opts) -> Opt
         }
         (Kind::Int | Kind::Float, Value::Integer(_) | Value::Float(_)) => {
             let mut n = num(v).unwrap_or(0.0);
+            // Pixel-like values drag one by one and stay whole numbers; a typed
+            // decimal (0.5) is kept where the setting accepts one.
             let float = matches!(v, Value::Float(_)) || kind == Kind::Float;
-            let mut dv = egui::DragValue::new(&mut n).speed(if float { 0.05 } else { 1.0 });
-            if !float {
-                dv = dv.fixed_decimals(0);
-            }
+            let mut dv = egui::DragValue::new(&mut n).speed(if key == "scale" { 0.05 } else { 1.0 });
+            dv = if float { dv.max_decimals(2) } else { dv.fixed_decimals(0) };
             if matches!(key, "width" | "height" | "w" | "h" | "size" | "radius" | "thickness" | "bars" | "max_lines" | "interval" | "animate") {
                 dv = dv.range(0.0..=f64::MAX);
             }
@@ -300,21 +306,22 @@ fn control(ui: &mut egui::Ui, key: &str, kind: Kind, v: &Value, o: &Opts) -> Opt
             // Only limits dragging: a value already in the file is left alone.
             dv = dv.clamp_existing_to_range(false);
             if ui.add(dv).changed() {
-                return set(if float { n.into() } else { (n.round() as i64).into() });
+                let whole = n.fract() == 0.0 && !matches!(v, Value::Float(_));
+                return set(if float && !whole { n.into() } else { (n.round() as i64).into() });
             }
             None
         }
         (Kind::Opacity255, Value::Integer(i)) => {
             let mut pct = (*i.value() as f64 * 100.0 / 255.0).round();
             if ui.add(egui::Slider::new(&mut pct, 0.0..=100.0).suffix(" %").integer().clamping(egui::SliderClamping::Never)).changed() {
-                return set(((pct * 255.0 / 100.0).round() as i64).into());
+                return set(((pct * 255.0 / 100.0).round() as i64).clamp(0, 255).into());
             }
             None
         }
         (Kind::Opacity1, Value::Integer(_) | Value::Float(_)) => {
             let mut pct = (num(v).unwrap_or(1.0) * 100.0).round();
             if ui.add(egui::Slider::new(&mut pct, 0.0..=100.0).suffix(" %").integer().clamping(egui::SliderClamping::Never)).changed() {
-                return set((pct / 100.0).into());
+                return set((pct / 100.0).clamp(0.0, 1.0).into());
             }
             None
         }
@@ -485,9 +492,14 @@ fn action(ui: &mut egui::Ui, current: &str, o: &Opts) -> Option<Edit> {
             }
             for (a, pt, en) in fields::ACTIONS {
                 if ui.selectable_label(false, t(pt, en)).clicked() {
-                    text = a.to_string();
-                    changed = true;
-                    custom = false;
+                    if *a == "https://" {
+                        // Wait for the address: an empty "https://" would be a broken click.
+                        custom = true;
+                    } else {
+                        text = a.to_string();
+                        changed = true;
+                        custom = false;
+                    }
                 }
             }
             if ui.selectable_label(false, t("Abrir um programa ou arquivo...", "Open a program or file...")).clicked() {
@@ -504,7 +516,7 @@ fn action(ui: &mut egui::Ui, current: &str, o: &Opts) -> Option<Edit> {
         if custom || is_site || (!text.is_empty() && shown == t("Personalizado", "Custom")) {
             // Nothing is written until something is typed.
             changed |= ui
-                .add(sized(egui::TextEdit::singleline(&mut text).hint_text(t("ex.: !media:stop", "e.g. !media:stop")), 150.0))
+                .add(sized(egui::TextEdit::singleline(&mut text).hint_text(t("https://... ou !media:stop", "https://... or !media:stop")), 150.0))
                 .on_hover_text(t("Site, programa, pasta, ou ação como !media:next, !set:var=valor, !lua:função", "Website, program, folder, or an action like !media:next, !set:var=value, !lua:function"))
                 .changed();
         }

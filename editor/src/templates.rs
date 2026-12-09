@@ -25,7 +25,24 @@ pub fn widget_templates() -> Vec<Template> {
 
 /// The TOML of a template, with this name.
 pub fn widget_toml(id: &str, name: &str) -> String {
-    let name = name.replace('\\', "\\\\").replace('"', "\\\"");
+    let body = widget_toml_raw(id);
+    // The name is set through toml_edit, which escapes anything a user can type.
+    match body.parse::<toml_edit::DocumentMut>() {
+        Ok(mut doc) => {
+            let decor = doc["name"].as_value().map(|v| v.decor().clone());
+            let mut v = toml_edit::Value::from(name);
+            if let Some(d) = decor {
+                *v.decor_mut() = d;
+            }
+            doc["name"] = toml_edit::Item::Value(v);
+            doc.to_string()
+        }
+        Err(_) => body,
+    }
+}
+
+fn widget_toml_raw(id: &str) -> String {
+    let name = "widget";
     let head = |w: i32, h: i32, update: i32| {
         format!(
             "# {}\nname = \"{name}\"\nx = 200\ny = 200\nwidth = {w}\nheight = {h}\nupdate_ms = {update}\n\n\
@@ -196,7 +213,13 @@ pub fn bottom(tb: &Table) -> f64 {
     let n = |k: &str| tb.get(k).and_then(|v| v.as_float().or_else(|| v.as_integer().map(|i| i as f64)));
     let y = n("y").unwrap_or(0.0);
     match tb.get("type").and_then(|v| v.as_str()) {
-        Some("text") => y + n("size").unwrap_or(14.0) * 1.4 * n("max_lines").unwrap_or(1.0),
+        Some("text") => {
+            let typed = tb.get("text").and_then(|v| v.as_str()).map(|s| s.lines().count().max(1) as f64).unwrap_or(1.0);
+            // Wrapped text without a limit: assume a few lines.
+            let wrapped = if tb.contains_key("wrap") || tb.contains_key("max_width") { 3.0 } else { 1.0 };
+            let lines = n("max_lines").unwrap_or(typed.max(wrapped));
+            y + n("size").unwrap_or(14.0) * 1.4 * lines
+        }
         Some("ring") => y + n("radius").unwrap_or(0.0),
         // Without a height the image keeps its own size: guess from the width.
         Some("image") => y + n("h").or(n("w")).unwrap_or(64.0),
@@ -213,11 +236,11 @@ mod tests {
         for lang in ["pt", "en"] {
             crate::i18n::set(lang);
             for tp in widget_templates() {
-                let s = widget_toml(tp.id, "Meu \"widget\"");
+                let s = widget_toml(tp.id, "Meu \"widget\" \u{7}");
                 let doc: toml_edit::DocumentMut = s.parse().unwrap_or_else(|e| panic!("{}: {e}\n{s}", tp.id));
-                assert_eq!(doc["name"].as_str(), Some("Meu \"widget\""));
+                assert_eq!(doc["name"].as_str(), Some("Meu \"widget\" \u{7}"));
                 if let Ok(dir) = std::env::var("DUMP_TEMPLATES") {
-                    std::fs::write(format!("{dir}/{}-{lang}.toml", tp.id), s.replace("Meu \"widget\"", &format!("{}-{lang}", tp.id))).unwrap();
+                    std::fs::write(format!("{dir}/{}-{lang}.toml", tp.id), widget_toml(tp.id, &format!("{}-{lang}", tp.id))).unwrap();
                 }
             }
         }
