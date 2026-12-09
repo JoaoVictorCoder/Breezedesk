@@ -9,24 +9,26 @@
 # Reel do Breezedesk — entrega
 
 - Vídeo: `breezedesk-lancamento/breezedesk-reel.mp4`
-- Formato: 1080x1920, 30 fps, H.264 + AAC, **48,0 s**
-- Áudio: sem voz. Trilha instrumental original (sintetizada do zero para este
-  vídeo, sem samples de terceiros), -20 LUFS, pico -6,5 dBFS, volume constante,
-  sem silêncio maior que 1 s.
-- Legendas: queimadas no vídeo, na faixa inferior; o mesmo texto está em
-  `reel-grepgems.srt` (para voz humana gravada depois, se quiser).
+- Formato: 1080x1920, 30 fps, H.264 + AAC, **48,7 s**
+- Áudio: narração em inglês gerada pelo autor na ElevenLabs (arquivo enviado por ele),
+  cortada nas pausas e posicionada no início de cada cena. Por baixo, trilha
+  instrumental original (sintetizada do zero, sem samples de terceiros), que abaixa
+  sozinha quando a voz entra. Mix final: -14,5 LUFS, pico -1,5 dBFS, sem silêncio
+  maior que 1 s.
+- Sem legenda queimada. `reel-grepgems.srt` tem o texto da narração nos tempos
+  da voz, caso queira ativar legenda na plataforma.
 
 ## Cenas
 
-| Tempo | Cena | Texto na tela (topo) | Legenda (rodapé) |
+| Tempo | Cena | Texto na tela (topo) | Narração (início) |
 |---|---|---|---|
-| 0–3 s | Widgets aparecendo no desktop | Breezedesk | Rainmeter-style widgets — without editing a single config file. |
-| 3–10 s | Desktop com widgets ao vivo | Desktop widgets for Windows | This is Breezedesk. Desktop widgets for Windows, written in Rust. |
-| 10–22 s | Breezedesk Editor (70% da altura) + relógio mudando branco → laranja e 56 → 67 | Visual editor — no code | No INI files. Change anything in the visual editor — live. |
-| 22–29 s | Widgets no desktop + cartão "~3.5 MB the whole program" | Lightweight by design | The whole program is about 3.5 megabytes. |
-| 29–39 s | Música (Track 1 → Track 2), clima, calendário, notícias, grade de widgets | 10 widgets included | Clock, weather, music, CPU, GPU, news — ten widgets included. |
-| 39–42,5 s | Aviso: não assinado / SmartScreen | — | The catch: it isn't code-signed yet, so SmartScreen will warn you. |
-| 42,5–45,5 s | Topo do site, parado | Free & open source (MIT) | It's free and open source, though. |
-| 45,5–48 s | Cartão final com links, depois corta | — | Send this to the friend who spends hours customizing their desktop. |
+| 0–3 s | Widgets aparecendo no desktop | Breezedesk | 0,15 s — Rainmeter-style widgets — without editing a single config file. |
+| 3–10 s | Desktop com widgets ao vivo | Desktop widgets for Windows | 4,4 s — This is Breezedesk. |
+| 10–22 s | Breezedesk Editor (70% da altura) + relógio mudando branco → laranja e 56 → 67 | Visual editor — no code | 10,45 s — No INI files. Change anything in the visual editor — live. |
+| 22–29 s | Widgets no desktop + cartão "~3.5 MB the whole program" | Lightweight by design | 22,4 s — The whole program is about 3.5 megabytes. |
+| 29–39 s | Música (Track 1 → Track 2), clima, calendário, notícias, grade de widgets | 10 widgets included | 29,45 s — Clock, weather, music, CPU, GPU, news — ten widgets included. |
+| 39–42,5 s | Aviso: não assinado / SmartScreen | — | 38,75 s — The catch: it isn't code-signed yet, so SmartScreen will warn you. |
+| 42,5–46,2 s | Topo do site, parado | Free & open source (MIT) | It's free and open source, though. → 44,9 s — Send this to the friend… |
+| 46,2–48,7 s | Cartão final com links (2,5 s), depois corta | — | (continua: …customizing their desktop.) |
 
 Não postar sem revisão.
