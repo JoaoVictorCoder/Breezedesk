@@ -112,7 +112,6 @@ impl Canvas {
                 return false; // same values in, same picture out: nothing to draw
             }
         }
-        self.inputs = inputs;
         self.animating = if has_live {
             // Redraw the slow part only now and then; the visualizer on top every frame.
             let stale = self.base_at.is_none_or(|t| t.elapsed().as_millis() >= BASE_REFRESH_MS) || !update;
@@ -122,6 +121,9 @@ impl Canvas {
                 (anim, self.deps) = render::render_recorded(w, &mut base, m, web, fonts, images, scale, render::Layer::Base);
                 self.base = Some(base);
                 self.base_at = Some(Instant::now());
+                // Only now does the picture match `inputs`: until the base is redrawn,
+                // the old value keeps the check above failing, so a change is never lost.
+                self.inputs = inputs;
             }
             if let Some(base) = &self.base {
                 self.pixmap.data_mut().copy_from_slice(base.data());
@@ -131,6 +133,7 @@ impl Canvas {
         } else {
             let anim;
             (anim, self.deps) = render::render_recorded(w, &mut self.pixmap, m, web, fonts, images, scale, render::Layer::All);
+            self.inputs = inputs;
             anim
         };
         let frame = frame_hash(self.pixmap.data(), opacity);
@@ -287,5 +290,57 @@ mod tests {
         let px = |x: usize| c.pixmap.data()[(5 * 100 + x) * 4 + 3];
         assert_eq!(px(99), 255);
         assert!(!c.draw(&mut w, &m, &web, &mut fonts, &mut images, 1.0, false, 255));
+    }
+
+    #[test]
+    fn visualizer_widgets_finish_their_animations() {
+        // The base image under a visualizer is redrawn at most every
+        // BASE_REFRESH_MS: a change that arrives in between must not be lost.
+        let cfg = toml::from_str(
+            r##"
+            name = "t"
+            width = 100
+            height = 20
+            [[element]]
+            type = "bar"
+            x = 0
+            y = 0
+            w = 100
+            h = 10
+            value = "n"
+            max = 100
+            animate = 100
+            color = "#FFFFFF"
+            [[element]]
+            type = "spectrum"
+            x = 0
+            y = 10
+            w = 100
+            h = 10
+            "##,
+        )
+        .unwrap();
+        let (m, web) = (Metrics::new(), Web::default());
+        let (mut w, errors) = Widget::new(cfg, &m);
+        assert!(errors.is_empty(), "{errors:?}");
+        let (mut fonts, mut images) = (Fonts::default(), Images::default());
+        let mut c = Canvas::new(100, 20).unwrap();
+        let mut set = |w: &mut Widget, v: f64| w.overrides.insert("n".into(), Var::V(crate::expr::Value::Num(v, 0)));
+        set(&mut w, 0.0);
+        let start = Instant::now();
+        while start.elapsed().as_millis() < 300 {
+            w.update(&m, &web);
+            c.draw(&mut w, &m, &web, &mut fonts, &mut images, 1.0, true, 255);
+            std::thread::sleep(std::time::Duration::from_millis(16));
+        }
+        set(&mut w, 100.0);
+        let start = Instant::now();
+        while start.elapsed().as_millis() < 1000 {
+            w.update(&m, &web);
+            c.draw(&mut w, &m, &web, &mut fonts, &mut images, 1.0, true, 255);
+            std::thread::sleep(std::time::Duration::from_millis(16));
+        }
+        assert!(!c.animating);
+        assert_eq!(c.pixmap.data()[(5 * 100 + 99) * 4 + 3], 255, "the bar must end full");
     }
 }
