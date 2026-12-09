@@ -230,7 +230,8 @@ struct Settings {
 
 impl Settings {
     fn path(dir: &Path) -> PathBuf {
-        dir.join("breezedesk-editor.json")
+        // A dot file: Breezedesk ignores it, so saving it does not reload the widgets.
+        dir.join(".breezedesk-editor.json")
     }
 
     fn load(dir: &Path) -> Settings {
@@ -388,14 +389,19 @@ impl Editor {
                 }
             }
         }
-        if self.undo.len() > 300 {
-            self.undo.remove(0);
-        }
+        self.trim_undo();
     }
 
     fn push_step(&mut self, step: Step) {
         self.undo.push(step);
         self.redo.clear();
+        self.trim_undo();
+    }
+
+    /// Each step keeps two copies of a file: keep the last 300.
+    fn trim_undo(&mut self) {
+        let extra = self.undo.len().saturating_sub(300);
+        self.undo.drain(..extra);
     }
 
     /// Puts a file in a given state: new content, or deleted.
@@ -449,6 +455,8 @@ impl Editor {
     }
 
     fn redo(&mut self) {
+        // Edits made since the undo replace what could be redone.
+        self.commit_undo();
         let Some(step) = self.redo.pop() else { return };
         self.apply(&step.path, step.after.as_ref());
         self.status = t("Refeito.", "Redone.").into();
@@ -590,7 +598,7 @@ impl Editor {
 fn element_title(tb: &Table) -> String {
     let ty = tb.get("type").and_then(|v| v.as_str()).unwrap_or("?");
     let detail = match ty {
-        "bar" | "ring" | "graph" => tb.get("value").map(|v| {
+        "bar" | "ring" | "graph" => tb.get("value").or_else(|| tb.get("source")).map(|v| {
             let s = v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string().trim().to_string());
             fields::preset_label(fields::DATA, s.trim()).map(str::to_string).unwrap_or(s)
         }),
@@ -1106,6 +1114,10 @@ impl Editor {
         }
         if open_add {
             self.dialog = Dialog::AddElement;
+        }
+        // A duplicated element asks to be opened on the next frame.
+        if self.open_element.is_none() {
+            self.open_element = open;
         }
     }
 }

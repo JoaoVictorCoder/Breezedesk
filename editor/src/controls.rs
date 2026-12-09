@@ -48,10 +48,14 @@ fn num(v: &Value) -> Option<f64> {
 /// A number typed as text stays a number in the file.
 fn expr_value(text: &str) -> Value {
     let s = text.trim();
+    // Only real numbers: "inf" or "nan" could be variable names.
+    if !s.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '+' | '.')) {
+        return text.into();
+    }
     if let Ok(i) = s.parse::<i64>() {
         return i.into();
     }
-    if let Ok(f) = s.parse::<f64>() {
+    if let Ok(f) = s.parse::<f64>().map_err(|_| ()).and_then(|f| if f.is_finite() { Ok(f) } else { Err(()) }) {
         return f.into();
     }
     text.into()
@@ -62,7 +66,7 @@ pub fn edit_table(ui: &mut egui::Ui, table: &mut Table, ctx: Ctx, known: &[&str]
     let mut changed = false;
     let unknown: Vec<String> = table
         .iter()
-        .filter(|(k, i)| i.is_value() && fields::info(ctx, k).is_none())
+        .filter(|(k, i)| i.is_value() && fields::info(ctx, k).is_none() && !is_alias_in_use(table, ctx, k))
         .map(|(k, _)| k.to_string())
         .collect();
     let fields: Vec<(&str, Field)> = known.iter().filter_map(|k| Some((*k, fields::info(ctx, k)?))).filter(|(k, _)| *k != "type").collect();
@@ -119,13 +123,37 @@ fn label_ui(ui: &mut egui::Ui, key: &str, field: &Field, present: bool, o: &Opts
     ui.label(text).on_hover_text(hint);
 }
 
-fn field_row(ui: &mut egui::Ui, table: &mut Table, ctx: Ctx, key: &str, field: &Field, o: &Opts, id: &str) -> bool {
+/// Old names Breezedesk still reads (`source` for `value`, `max_width` for `wrap`).
+fn alias(key: &str) -> Option<&'static str> {
+    match key {
+        "value" => Some("source"),
+        "wrap" => Some("max_width"),
+        _ => None,
+    }
+}
+
+/// `k` is an old name used in place of a setting the editor shows.
+fn is_alias_in_use(table: &Table, ctx: Ctx, k: &str) -> bool {
+    let canonical = match k {
+        "source" => "value",
+        "max_width" => "wrap",
+        _ => return false,
+    };
+    matches!(ctx, Ctx::Element(_)) && !table.contains_key(canonical)
+}
+
+fn field_row(ui: &mut egui::Ui, table: &mut Table, ctx: Ctx, name: &str, field: &Field, o: &Opts, id: &str) -> bool {
+    // A file using an old name is edited under that name, never duplicated.
+    let key = match alias(name) {
+        Some(old) if !table.contains_key(name) && table.contains_key(old) => old,
+        _ => name,
+    };
     let present = table.get(key).is_some_and(|i| i.is_value());
     if table.get(key).is_some_and(|i| !i.is_value()) {
         return false; // a sub-table with a setting's name: leave it alone
     }
     label_ui(ui, key, field, present, o);
-    let default = fields::engine_default(ctx, key);
+    let default = fields::engine_default(ctx, name);
     let current = table.get(key).and_then(|i| i.as_value()).cloned().or_else(|| default.clone());
     let mut edit = None;
     ui.push_id((id, key), |ui| match &current {
@@ -135,7 +163,7 @@ fn field_row(ui: &mut egui::Ui, table: &mut Table, ctx: Ctx, key: &str, field: &
             if field.kind == Kind::Action {
                 edit = control(ui, key, field.kind, &Value::from(""), o);
             } else if ui.button(t("+ Adicionar", "+ Add")).clicked() {
-                edit = Some(Edit::Set(fields::starter_value(key, field.kind)));
+                edit = Some(Edit::Set(fields::starter_value(name, field.kind)));
             }
         }
     });
@@ -230,6 +258,8 @@ fn control(ui: &mut egui::Ui, key: &str, kind: Kind, v: &Value, o: &Opts) -> Opt
             if key == "scale" {
                 dv = dv.range(0.1..=10.0);
             }
+            // Only limits dragging: a value already in the file is left alone.
+            dv = dv.clamp_existing_to_range(false);
             if ui.add(dv).changed() {
                 return set(if float { n.into() } else { (n.round() as i64).into() });
             }
@@ -251,7 +281,7 @@ fn control(ui: &mut egui::Ui, key: &str, kind: Kind, v: &Value, o: &Opts) -> Opt
         }
         (Kind::Millis, Value::Integer(i)) => {
             let mut s = *i.value() as f64 / 1000.0;
-            let r = ui.add(egui::DragValue::new(&mut s).speed(0.05).range(0.016..=86400.0).max_decimals(3).suffix(t(" s", " s")));
+            let r = ui.add(egui::DragValue::new(&mut s).speed(0.05).range(0.016..=86400.0).clamp_existing_to_range(false).max_decimals(3).suffix(" s"));
             if r.changed() {
                 return set(((s * 1000.0).round().max(16.0) as i64).into());
             }
@@ -290,7 +320,7 @@ fn control(ui: &mut egui::Ui, key: &str, kind: Kind, v: &Value, o: &Opts) -> Opt
             let mut changed = false;
             ui.horizontal(|ui| {
                 let w = text_width(ui) - 40.0;
-                let edit = if text.contains('\n') || text.len() > 40 {
+                let edit = if key == "text" && (text.contains('\n') || text.chars().count() > 40) {
                     egui::TextEdit::multiline(&mut text).desired_rows(2)
                 } else {
                     egui::TextEdit::singleline(&mut text)
@@ -349,8 +379,8 @@ fn control(ui: &mut egui::Ui, key: &str, kind: Kind, v: &Value, o: &Opts) -> Opt
             None
         }
         (Kind::Action, Value::String(s)) => action(ui, s.value(), o),
-        (Kind::File(exts), Value::String(s)) => file(ui, s.value(), exts, t("Arquivo", "File"), o),
-        (Kind::Font, Value::String(s)) => file(ui, s.value(), fields::FONTS, t("Fonte", "Font"), o),
+        (Kind::File(exts), Value::String(s)) => file(ui, s.value(), exts, t("Arquivo", "File"), o, true),
+        (Kind::Font, Value::String(s)) => file(ui, s.value(), fields::FONTS, t("Fonte", "Font"), o, false),
         (Kind::Plain, Value::String(s)) => {
             let mut text = s.value().clone();
             if ui.add(sized(egui::TextEdit::singleline(&mut text), text_width(ui))).changed() {
@@ -367,24 +397,26 @@ fn control(ui: &mut egui::Ui, key: &str, kind: Kind, v: &Value, o: &Opts) -> Opt
     }
 }
 
-fn pick_file(exts: &[&str], name: &str, o: &Opts) -> Option<String> {
+/// `relative`: store files inside the widgets folder as relative paths
+/// (images and scripts are resolved from the widget's folder; fonts are not).
+fn pick_file(exts: &[&str], name: &str, o: &Opts, relative: bool) -> Option<String> {
     let start = o.dir.to_path_buf();
     let mut dlg = rfd::FileDialog::new().set_directory(&start);
     if !exts.contains(&"*") {
         dlg = dlg.add_filter(name, exts);
     }
     let file = dlg.pick_file()?;
-    let rel = file.strip_prefix(o.dir).ok().map(|p| p.to_string_lossy().replace('\\', "/"));
+    let rel = file.strip_prefix(o.dir).ok().filter(|_| relative).map(|p| p.to_string_lossy().replace('\\', "/"));
     Some(rel.unwrap_or_else(|| file.to_string_lossy().replace('\\', "/")))
 }
 
-fn file(ui: &mut egui::Ui, current: &str, exts: &[&str], name: &str, o: &Opts) -> Option<Edit> {
+fn file(ui: &mut egui::Ui, current: &str, exts: &[&str], name: &str, o: &Opts, relative: bool) -> Option<Edit> {
     let mut text = current.to_string();
     let mut changed = false;
     ui.horizontal(|ui| {
         changed |= ui.add(sized(egui::TextEdit::singleline(&mut text), text_width(ui) - 90.0).hint_text(t("nenhum arquivo", "no file"))).changed();
         if ui.button(t("Procurar...", "Browse...")).clicked() {
-            if let Some(p) = pick_file(exts, name, o) {
+            if let Some(p) = pick_file(exts, name, o, relative) {
                 text = p;
                 changed = true;
             }
@@ -420,7 +452,7 @@ fn action(ui: &mut egui::Ui, current: &str, o: &Opts) -> Option<Edit> {
                 }
             }
             if ui.selectable_label(false, t("Abrir um programa ou arquivo...", "Open a program or file...")).clicked() {
-                if let Some(p) = pick_file(&["*"], t("Todos os arquivos", "All files"), o) {
+                if let Some(p) = pick_file(&["*"], t("Todos os arquivos", "All files"), o, true) {
                     text = if p.contains(' ') { format!("\"{p}\"") } else { p };
                     changed = true;
                 }
@@ -488,5 +520,28 @@ fn raw(ui: &mut egui::Ui, key: &str, v: &mut Value) -> Option<Value> {
             }
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_typed_as_text_stay_numbers() {
+        assert_eq!(expr_value("100").as_integer(), Some(100));
+        assert_eq!(expr_value("-2.5").as_float(), Some(-2.5));
+        assert_eq!(expr_value("ram_total").as_str(), Some("ram_total"));
+        assert_eq!(expr_value("nan").as_str(), Some("nan"));
+        assert_eq!(expr_value("inf").as_str(), Some("inf"));
+        assert_eq!(expr_value("1e999").as_str(), Some("1e999"));
+    }
+
+    #[test]
+    fn old_names_are_not_listed_twice() {
+        let doc: DocumentMut = "type = \"bar\"\nsource = \"cpu\"\n".parse().unwrap();
+        assert!(is_alias_in_use(doc.as_table(), Ctx::Element("bar"), "source"));
+        let doc: DocumentMut = "type = \"bar\"\nsource = \"cpu\"\nvalue = \"ram\"\n".parse().unwrap();
+        assert!(!is_alias_in_use(doc.as_table(), Ctx::Element("bar"), "source"));
     }
 }

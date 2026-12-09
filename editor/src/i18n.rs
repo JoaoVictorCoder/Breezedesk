@@ -1,5 +1,5 @@
 //! Editor language: Portuguese or English, picked from the system language
-//! (Windows display language, or LC_ALL / LC_MESSAGES / LANG elsewhere) and
+//! (Windows display language, or LANGUAGE / LC_ALL / LC_MESSAGES / LANG elsewhere) and
 //! changeable in the editor's menu.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,19 +25,21 @@ pub fn set(choice: &str) {
     PT.store(pt, Ordering::Relaxed);
 }
 
-fn system_is_pt() -> bool {
-    system_name().is_some_and(|n| n.to_lowercase().starts_with("pt"))
-}
-
+/// The Windows display language (not the regional format).
 #[cfg(windows)]
-fn system_name() -> Option<String> {
-    use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
-    let mut buf = [0u16; 85];
-    let n = unsafe { GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };
-    (n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
+fn system_is_pt() -> bool {
+    const LANG_PORTUGUESE: u16 = 0x16;
+    let id = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() };
+    id & 0x3ff == LANG_PORTUGUESE
 }
 
 #[cfg(not(windows))]
-fn system_name() -> Option<String> {
-    ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|v| std::env::var(v).ok().filter(|s| !s.is_empty() && s != "C" && s != "POSIX"))
+fn system_is_pt() -> bool {
+    // LANGUAGE is a list ("pt_BR:en"); the others are one locale. "C.UTF-8" is no language.
+    let first = ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .filter_map(|v| std::env::var(v).ok())
+        .flat_map(|s| s.split(':').map(str::to_string).collect::<Vec<_>>())
+        .find(|s| !s.is_empty() && s != "C" && s != "POSIX" && !s.starts_with("C."));
+    first.is_some_and(|n| n.to_lowercase().starts_with("pt"))
 }
