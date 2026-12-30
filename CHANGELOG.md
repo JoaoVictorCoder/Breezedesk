@@ -3,6 +3,8 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.10.0] - 2026-12-30
 ### Added
 - **To-do list** (`todo.toml`, also in the editor's *New widget*): type a task and press Enter, click it when it is done. The list is remembered.
 - **Text fields**: the `input` element lets you type on the desktop (accents, paste with Ctrl+V). The text goes into a variable; `on_submit` runs actions on Enter and `save = true` remembers it.
