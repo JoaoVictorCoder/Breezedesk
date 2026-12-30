@@ -8,7 +8,9 @@
 //! !toggle:clock                 show/hide one widget by name
 //! !refresh                      update this widget now
 //! !set:name=expression          set a variable (e.g. !set:page=page+1)
+//! !save:name=expression         set a variable and remember it between runs
 //! !lua:function                 call a function of the widget's Lua script
+//! !lua:function(1, name)        ...with arguments (expressions)
 //! !media:playpause|next|prev|stop
 //! !volume:up|down|mute
 //! ```
@@ -23,7 +25,8 @@ pub enum Action {
     Toggle,
     ToggleWidget(String),
     Refresh,
-    Set(String, String),
+    /// (variable, expression, remember it between runs)
+    Set(String, String, bool),
     Lua(String),
     Key(MediaKey),
 }
@@ -55,9 +58,9 @@ pub fn parse(s: &str) -> Result<Action, String> {
             ("toggle", w) => Action::ToggleWidget(w.to_string()),
             ("refresh", _) => Action::Refresh,
             ("lua", f) if !f.is_empty() => Action::Lua(f.to_string()),
-            ("set", a) => {
-                let (k, v) = a.split_once('=').ok_or("use !set:name=expression")?;
-                Action::Set(k.trim().to_string(), v.trim().to_string())
+            (cmd @ ("set" | "save"), a) => {
+                let (k, v) = a.split_once('=').ok_or_else(|| format!("use !{cmd}:name=expression"))?;
+                Action::Set(k.trim().to_string(), v.trim().to_string(), cmd == "save")
             }
             ("media", m) => Action::Key(match m {
                 "playpause" | "play" | "pause" => MediaKey::PlayPause,
@@ -94,7 +97,8 @@ mod tests {
     fn parsing() {
         assert_eq!(parse("!reload").unwrap(), Action::Reload);
         assert_eq!(parse("!toggle:clock").unwrap(), Action::ToggleWidget("clock".into()));
-        assert_eq!(parse("!set:page = page + 1").unwrap(), Action::Set("page".into(), "page + 1".into()));
+        assert_eq!(parse("!set:page = page + 1").unwrap(), Action::Set("page".into(), "page + 1".into(), false));
+        assert_eq!(parse("!save:n=n+1").unwrap(), Action::Set("n".into(), "n+1".into(), true));
         assert_eq!(parse("!media:next").unwrap(), Action::Key(MediaKey::Next));
         assert_eq!(parse("!lua:refresh_all").unwrap(), Action::Lua("refresh_all".into()));
         assert_eq!(

@@ -9,8 +9,10 @@
 //! KDE gets blur behind widgets that ask for it; on Hyprland use a layer rule
 //! for the "breezedesk" namespace.
 
-use super::{Backend, Event, Spec};
+use super::keys::{self, Compose, Layout};
+use super::{Backend, Event, Pointer, Spec};
 use crate::config::ZOrder;
+use crate::input::Key;
 use crate::snap::Rect;
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, Region},
@@ -34,7 +36,7 @@ use smithay_client_toolkit::{
         Capability, SeatHandler, SeatState,
     },
     shell::{
-        wlr_layer::{Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure},
+        wlr_layer::{Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure, SurfaceKind},
         WaylandSurface,
     },
     shm::{
@@ -43,18 +45,28 @@ use smithay_client_toolkit::{
     },
 };
 use std::collections::HashMap;
-use std::os::fd::{AsRawFd, RawFd};
+use std::os::fd::{AsFd, AsRawFd, RawFd};
+use std::time::{Duration, Instant};
 use tiny_skia::Pixmap;
 use wayland_client::{
     backend::ReadEventsGuard,
     globals::registry_queue_init,
-    protocol::{wl_output, wl_pointer, wl_seat, wl_shm, wl_surface},
-    Connection, Dispatch, EventQueue, QueueHandle,
+    event_created_child,
+    protocol::{
+        wl_data_device::{self, WlDataDevice},
+        wl_data_device_manager::WlDataDeviceManager,
+        wl_data_offer::{self, WlDataOffer},
+        wl_keyboard::{self, WlKeyboard},
+        wl_output, wl_pointer, wl_seat, wl_shm, wl_surface,
+    },
+    Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum,
 };
 use wayland_protocols_plasma::blur::client::{org_kde_kwin_blur::OrgKdeKwinBlur, org_kde_kwin_blur_manager::OrgKdeKwinBlurManager};
 
 /// Namespace of our layer surfaces (for compositor rules, e.g. Hyprland blur).
 const NAMESPACE: &str = "breezedesk";
+
+const TEXT_MIME: &str = "text/plain;charset=utf-8";
 
 struct Surf {
     spec: Spec,
@@ -71,11 +83,33 @@ struct Surf {
     /// Last frame (BGRA, device size), shown again after (re)mapping.
     frame: Option<(Vec<u8>, u32, u32)>,
     output: Option<wl_output::WlOutput>,
-    hand: bool,
+    cursor: Pointer,
     /// Moved, and the compositor has not shown the new position yet: pointer
     /// positions still relative to the old one are skipped (dragging would
     /// otherwise run away).
     moving: Option<std::time::Instant>,
+}
+
+/// Everything about typing in text fields. Nothing here is made (nor libxkbcommon
+/// loaded) unless a widget has one.
+#[derive(Default)]
+struct Typing {
+    seat: Option<wl_seat::WlSeat>,
+    keyboard: Option<WlKeyboard>,
+    /// Surface that has the keyboard.
+    on: Option<usize>,
+    layout: Option<Layout>,
+    compose: Option<Compose>,
+    /// Key repeat: delay, and time between repeats (None = off).
+    rate: Option<(Duration, Duration)>,
+    /// Key held down (its code, and when it repeats next).
+    held: Option<(u32, Instant)>,
+    /// Clipboard: what is offered now, and offers not used yet (the bool says
+    /// the offer has text).
+    manager: Option<WlDataDeviceManager>,
+    device: Option<WlDataDevice>,
+    selection: Option<WlDataOffer>,
+    offers: Vec<(WlDataOffer, bool)>,
 }
 
 struct State {
@@ -87,6 +121,7 @@ struct State {
     shm: Shm,
     pool: SlotPool,
     qh: QueueHandle<State>,
+    conn: Connection,
     fractional: Option<WpFractionalScaleManagerV1>,
     viewporter: Option<WpViewporter>,
     cursor_shape: Option<CursorShapeManager>,
@@ -103,6 +138,7 @@ struct State {
     enter_serial: u32,
     /// Surface under the pointer.
     pointer_on: Option<usize>,
+    keyboard: Typing,
     surfs: HashMap<usize, Surf>,
     events: Vec<Event>,
 }
@@ -135,6 +171,7 @@ impl Wayland {
             shm,
             pool,
             qh: qh.clone(),
+            conn: conn.clone(),
             fractional,
             viewporter,
             cursor_shape: CursorShapeManager::bind(&globals, &qh).ok(),
@@ -146,6 +183,7 @@ impl Wayland {
             held: None,
             enter_serial: 0,
             pointer_on: None,
+            keyboard: Typing { manager: globals.bind(&qh, 1..=3, ()).ok(), ..Default::default() },
             surfs: HashMap::new(),
             events: Vec::new(),
         };
@@ -180,7 +218,18 @@ impl State {
         layer.set_margin(s.pos.1, 0, 0, s.pos.0);
         // Positions are from the output's corner, whatever panels there are.
         layer.set_exclusive_zone(-1);
-        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        // Widgets with text fields get the keyboard when clicked. Before version
+        // 4 of the protocol there is only "exclusive", which below the windows
+        // means the same but on the top layer would keep the keyboard for good.
+        let on_demand = match layer.kind() {
+            SurfaceKind::Wlr(l) => l.version() >= 4,
+            _ => false,
+        };
+        layer.set_keyboard_interactivity(match s.spec.keyboard {
+            true if on_demand => KeyboardInteractivity::OnDemand,
+            true if s.spec.z != ZOrder::Top => KeyboardInteractivity::Exclusive,
+            _ => KeyboardInteractivity::None,
+        });
         let wl = layer.wl_surface();
         if s.spec.click_through {
             if let Ok(empty) = Region::new(&self.compositor) {
@@ -224,6 +273,10 @@ impl State {
         s.output = None;
         if self.pointer_on == Some(id) {
             self.pointer_on = None;
+        }
+        if self.keyboard.on == Some(id) {
+            self.keyboard.on = None;
+            self.keyboard.held = None;
         }
     }
 
@@ -277,8 +330,64 @@ impl State {
 
     fn apply_cursor(&self) {
         let (Some(dev), Some(id)) = (&self.shape_device, self.pointer_on) else { return };
-        let hand = self.surfs.get(&id).is_some_and(|s| s.hand);
-        dev.set_shape(self.enter_serial, if hand { Shape::Pointer } else { Shape::Default });
+        let shape = match self.surfs.get(&id).map(|s| s.cursor) {
+            Some(Pointer::Hand) => Shape::Pointer,
+            Some(Pointer::Text) => Shape::Text,
+            _ => Shape::Default,
+        };
+        dev.set_shape(self.enter_serial, shape);
+    }
+
+    /// Asks for the keyboard and the clipboard, once a widget has a text field.
+    fn use_keyboard(&mut self) {
+        let k = &mut self.keyboard;
+        let Some(seat) = &k.seat else { return };
+        if k.keyboard.is_some() || !self.surfs.values().any(|s| s.spec.keyboard) {
+            return;
+        }
+        k.keyboard = Some(seat.get_keyboard(&self.qh, ()));
+        if k.device.is_none() {
+            k.device = k.manager.as_ref().map(|m| m.get_data_device(seat, &self.qh, ()));
+        }
+    }
+
+    fn type_key(&mut self, code: u32) {
+        let k = &mut self.keyboard;
+        let (Some(id), Some((sym, ctrl, alt))) = (k.on, k.layout.as_ref().and_then(|l| l.key(code))) else { return };
+        let key = match keys::translate(k.compose.get_or_insert_with(Compose::new), sym, ctrl, alt) {
+            keys::Typed::Key(key) => key,
+            keys::Typed::Paste => match self.paste() {
+                Some(text) => Key::Text(text),
+                None => return,
+            },
+            keys::Typed::Nothing => return,
+        };
+        self.events.push(Event::Key { id, key });
+    }
+
+    /// The clipboard's text. The app that has it writes it into a pipe: wait
+    /// for it a moment, but never hang on an app that does not answer.
+    fn paste(&self) -> Option<String> {
+        let offer = self.keyboard.selection.as_ref()?;
+        let (rx, tx) = super::pipe()?;
+        offer.receive(TEXT_MIME.into(), tx.as_fd());
+        self.conn.flush().ok()?;
+        drop(tx); // or the end of the text would never come
+        let (mut out, until) = (Vec::new(), Instant::now() + Duration::from_millis(500));
+        while out.len() < keys::MAX_PASTE {
+            let left = until.saturating_duration_since(Instant::now()).as_millis() as i32;
+            let mut fd = libc::pollfd { fd: rx.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            if left == 0 || unsafe { libc::poll(&mut fd, 1, left) } <= 0 {
+                break;
+            }
+            let mut buf = [0u8; 4096];
+            let n = unsafe { libc::read(rx.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
+            if n <= 0 {
+                break;
+            }
+            out.extend_from_slice(&buf[..n as usize]);
+        }
+        Some(String::from_utf8_lossy(&out).into_owned())
     }
 }
 
@@ -316,6 +425,13 @@ impl Backend for Wayland {
         if let Err(e) = self.queue.dispatch_pending(&mut self.state) {
             crate::log::log(format!("wayland: {e}"));
         }
+        if let (Some((code, at)), Some((_, every))) = (self.state.keyboard.held, self.state.keyboard.rate) {
+            let now = Instant::now();
+            if at <= now {
+                self.state.keyboard.held = Some((code, now + every));
+                self.state.type_key(code);
+            }
+        }
         out.append(&mut self.state.events);
     }
 
@@ -332,10 +448,11 @@ impl Backend for Wayland {
             buffer: None,
             frame: None,
             output: None,
-            hand: false,
+            cursor: Pointer::Arrow,
             moving: None,
         };
         self.state.surfs.insert(id, surf);
+        self.state.use_keyboard();
         // Before the first frame: learn the scale of the output.
         let scale = spec.output.as_deref().and_then(|n| self.state.output_named(n)).or_else(|| self.state.outputs.outputs().next());
         if let Some(info) = scale.and_then(|o| self.state.outputs.info(&o)) {
@@ -409,9 +526,15 @@ impl Backend for Wayland {
         self.state.outputs.info(&o)?.name
     }
 
-    fn set_hand_cursor(&mut self, id: usize, hand: bool) {
+    fn focus(&mut self, _id: usize) {} // the compositor does it (see `map`)
+
+    fn next_repeat(&self) -> Option<Instant> {
+        self.state.keyboard.held.map(|(_, at)| at)
+    }
+
+    fn set_cursor(&mut self, id: usize, cursor: Pointer) {
         if let Some(s) = self.state.surfs.get_mut(&id) {
-            s.hand = hand;
+            s.cursor = cursor;
         }
         if self.state.pointer_on == Some(id) {
             self.state.apply_cursor();
@@ -506,9 +629,23 @@ impl SeatHandler for State {
                 self.pointer = Some(p);
             }
         }
+        if cap == Capability::Keyboard && self.keyboard.seat.is_none() {
+            self.keyboard.seat = Some(seat);
+            self.use_keyboard();
+        }
     }
 
     fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, cap: Capability) {
+        if cap == Capability::Keyboard {
+            let k = &mut self.keyboard;
+            if let Some(kb) = k.keyboard.take().filter(|kb| kb.version() >= 3) {
+                kb.release();
+            }
+            (k.seat, k.held) = (None, None);
+            if let Some(id) = k.on.take() {
+                self.events.push(Event::Unfocused { id });
+            }
+        }
         if cap == Capability::Pointer {
             if let Some(d) = self.shape_device.take() {
                 d.destroy();
@@ -580,6 +717,88 @@ impl PointerHandler for State {
     }
 }
 
+impl Dispatch<WlKeyboard, ()> for State {
+    fn event(state: &mut Self, _: &WlKeyboard, event: wl_keyboard::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        use wl_keyboard::{Event as E, KeyState, KeymapFormat};
+        match event {
+            E::Keymap { format: WEnum::Value(KeymapFormat::XkbV1), fd, size } => {
+                state.keyboard.layout = Layout::from_fd(fd, size as usize);
+                if state.keyboard.layout.is_none() {
+                    crate::log::log("no keyboard layout (is libxkbcommon installed?): text fields will not work");
+                }
+            }
+            E::Enter { surface, .. } => {
+                let on = state.id_of(&surface);
+                state.keyboard.on = on;
+                // Leave + enter at once (a keyboard was plugged in...): still here.
+                state.events.retain(|e| !matches!(e, Event::Unfocused { id } if Some(*id) == on));
+            }
+            E::Leave { .. } => {
+                state.keyboard.held = None;
+                state.keyboard.compose = None;
+                if let Some(id) = state.keyboard.on.take() {
+                    state.events.push(Event::Unfocused { id });
+                }
+            }
+            E::Key { key, state: WEnum::Value(KeyState::Pressed), .. } => {
+                let k = &mut state.keyboard;
+                k.held = match (&k.layout, k.rate) {
+                    (Some(l), Some((delay, _))) if l.repeats(key) => Some((key, Instant::now() + delay)),
+                    _ => k.held, // a modifier: whatever is held goes on
+                };
+                state.type_key(key);
+            }
+            E::Key { key, state: WEnum::Value(KeyState::Released), .. } if state.keyboard.held.is_some_and(|(k, _)| k == key) => {
+                state.keyboard.held = None;
+            }
+            E::Modifiers { mods_depressed, mods_latched, mods_locked, group, .. } => {
+                if let Some(l) = &mut state.keyboard.layout {
+                    l.modifiers(mods_depressed, mods_latched, mods_locked, group);
+                }
+            }
+            E::RepeatInfo { rate, delay } => {
+                state.keyboard.rate = (rate > 0).then(|| (Duration::from_millis(delay.max(0) as u64), Duration::from_millis((1000 / rate as u64).max(10))));
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<WlDataDevice, ()> for State {
+    fn event(state: &mut Self, _: &WlDataDevice, event: wl_data_device::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        let k = &mut state.keyboard;
+        match event {
+            wl_data_device::Event::DataOffer { id } => k.offers.push((id, false)),
+            wl_data_device::Event::Selection { id } => {
+                if let Some(old) = k.selection.take() {
+                    old.destroy();
+                }
+                for (offer, text) in k.offers.drain(..) {
+                    if text && Some(&offer) == id.as_ref() {
+                        k.selection = Some(offer);
+                    } else {
+                        offer.destroy();
+                    }
+                }
+            }
+            // Something dragged over a widget: not used.
+            wl_data_device::Event::Leave => k.offers.drain(..).for_each(|(o, _)| o.destroy()),
+            _ => {}
+        }
+    }
+    event_created_child!(State, WlDataDevice, [wl_data_device::EVT_DATA_OFFER_OPCODE => (WlDataOffer, ())]);
+}
+
+impl Dispatch<WlDataOffer, ()> for State {
+    fn event(state: &mut Self, offer: &WlDataOffer, event: wl_data_offer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let wl_data_offer::Event::Offer { mime_type } = event {
+            if let Some(o) = state.keyboard.offers.iter_mut().find(|(o, _)| o == offer) {
+                o.1 |= mime_type == TEXT_MIME;
+            }
+        }
+    }
+}
+
 impl RelativePointerHandler for State {
     fn relative_pointer_motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &ZwpRelativePointerV1, _: &wl_pointer::WlPointer, e: RelativeMotionEvent) {
         let Some((id, (rx, ry))) = self.held else { return };
@@ -613,6 +832,7 @@ impl Dispatch<WpFractionalScaleV1, usize> for State {
 }
 
 wayland_client::delegate_noop!(State: WpFractionalScaleManagerV1);
+wayland_client::delegate_noop!(State: WlDataDeviceManager);
 wayland_client::delegate_noop!(State: WpViewporter);
 wayland_client::delegate_noop!(State: WpViewport);
 wayland_client::delegate_noop!(State: OrgKdeKwinBlurManager);

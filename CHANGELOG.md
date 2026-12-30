@@ -4,6 +4,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this p
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-30
+### Added
+- **To-do list** (`todo.toml`, also in the editor's *New widget*): type a task and press Enter, click it when it is done. The list is remembered.
+- **Text fields**: the `input` element lets you type on the desktop (accents, paste with Ctrl+V). The text goes into a variable; `on_submit` runs actions on Enter and `save = true` remembers it.
+- **Saved values**: `!save:name=expression`, and `breezedesk.save(name, value)` / `breezedesk.load(name, default)` in Lua, keep values between runs (in `widgets/.data`, up to 1 MB per widget). Scripts still have no file access.
+- `!lua:function(...)` accepts arguments, e.g. `!lua:toggle(2)`.
+
+### Security
+- Widget packages cannot install files into hidden folders, such as the one with the saved values.
+
 ## [0.9.1] - 2026-12-30
 ### Fixed
 - **Breezedesk never runs twice.** Opening it again (Start menu, shortcut, `.breeze` package, start on login) no longer starts a second copy with duplicate widgets: the running one shows its widgets and a notification instead. Windows uses a named mutex and Linux a lock file (`flock`) next to the control socket; both are released by the system when Breezedesk exits or crashes, so a crash never blocks the next start. The editor can still be opened more than once.

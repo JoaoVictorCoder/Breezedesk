@@ -18,7 +18,7 @@ Lightweight desktop widgets for **Windows and Linux** (KDE Plasma, GNOME, Hyprla
 
 ## Features
 - Transparent widgets drawn on the desktop, always on top or in a normal window layer. You can drag them, make them click-through and set their opacity.
-- Text (with wrapping, bold and italic), rectangles, bars, line graphs, circular gauges, images, a month calendar and an audio visualizer.
+- Text (with wrapping, bold and italic), rectangles, bars, line graphs, circular gauges, images, a month calendar, text fields and an audio visualizer.
 - **Breezedesk Editor**: edit widgets visually, without touching TOML.
 - **Widget packages** (`.breeze`): share widgets as one file; double-click to install.
 - Sharp on high-DPI screens (125%, 150%, 4K) and across monitors with different scaling.
@@ -27,6 +27,7 @@ Lightweight desktop widgets for **Windows and Linux** (KDE Plasma, GNOME, Hyprla
 - Reads LibreHardwareMonitor sensors when it is running (CPU/GPU temperatures on any PC, fans, voltages...).
 - Now playing (Spotify, browsers, players...) with cover art and media controls.
 - Internet data: any JSON API, plus RSS/Atom feeds.
+- **Type on the desktop:** text fields, and a to-do list that remembers your tasks.
 - **LuaJIT** scripts for anything the TOML can't express.
 - Click, right-click, middle-click and scroll actions: open apps, URLs and folders, control media and volume, set variables, call Lua.
 - Hover effects, smooth animations, rotation, blur and acrylic backgrounds.
@@ -61,7 +62,7 @@ sh breezedesk/install.sh
 ```
 - It installs for your user only (no root): the program goes to `~/.local/share/breezedesk`, with `breezedesk` and `breezedesk-editor` in `~/.local/bin` and entries in the app menu. `.breeze` packages open with Breezedesk.
 - **Your widgets** live in `~/.config/breezedesk/widgets`. To uninstall: `sh ~/.local/share/breezedesk/install.sh --uninstall` (widgets are kept).
-- Needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later). Nothing else is required; `curl`, PipeWire/PulseAudio and `zenity` or `kdialog` are used when present.
+- Needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later). Nothing else is required; `curl`, libxkbcommon (for typing in text fields; every desktop has it), PipeWire/PulseAudio and `zenity` or `kdialog` are used when present.
 - Updates work like on Windows: the installed copy downloads the new archive, checks its SHA-256 and re-runs `install.sh`.
 
 | Desktop | How it works |
@@ -112,6 +113,7 @@ Installed copies check GitHub for a new release 20 seconds after starting and th
 | `launcher.toml` | Image, app buttons with hover effects |
 | `calendar.toml` | Month calendar in your language, browse months with clicks/scroll |
 | `processes.toml` | Top processes, per-core CPU bars (animated), ping |
+| `todo.toml` + `todo.lua` | To-do list: a text field, and tasks remembered between runs |
 
 Set `enabled = false` in a file to turn a widget off.
 
@@ -169,6 +171,9 @@ text = "{label}"
 | `image` | x, y, w, h, path, hover_path, radius, opacity (0-1). PNG, JPG, BMP or ICO. |
 | `spectrum` | x, y, w, h, bars, color, gap, radius. Shows what the speakers are playing. |
 | `calendar` | x, y, w, h, size, color, dim_color, today_color, today_text, header, monday_first, offset (months, an expression) |
+| `input` | x, y, w, h, variable, placeholder, size, color, placeholder_color, background, radius, border, border_width, focus_color, max_length (200), save (false), on_submit. A one-line text field. |
+
+**Text fields:** click an `input` to type in it. The text goes into the variable named by `variable`, so `{note}` shows it elsewhere and `!set:note = ''` clears it. `on_submit` runs its actions on Enter, and `save = true` remembers the text between runs. Esc or a click elsewhere leaves the field. Ctrl+V pastes; there is no text selection.
 
 Fields every element has:
 
@@ -225,7 +230,9 @@ assets/readme.txt              paths are relative to the widgets folder
 !toggle:clock                  show/hide one widget by name
 !refresh                       update this widget now
 !set:name=expression           set a variable (e.g. !set:page = page + 1)
+!save:name=expression          set a variable and remember it between runs
 !lua:function                  call a function of the widget's script
+!lua:function(1, name)         ...with arguments (expressions)
 !media:playpause | next | prev | stop
 !volume:up | down | mute
 ```
@@ -244,8 +251,14 @@ function double(x) return x * 2 end
 function clicked() breezedesk.set("count", (breezedesk.get("count") or 0) + 1) end
 ```
 - **Host API:** `breezedesk.get(name)`, `breezedesk.eval("expression")`, `breezedesk.set(name, value)` (persistent variable), `breezedesk.run("action")`, `breezedesk.log(...)`, `breezedesk.widget`.
+- **Remembering values:** `breezedesk.save(name, value)` keeps a number, text or table between runs (`nil` forgets it) and also sets it as a variable; `breezedesk.load(name, default)` reads it back. See [Saved values](#saved-values).
 - **Optional `init()`:** called once after the script loads.
 - **Sandbox:** scripts get `string`, `table`, `math`, `bit`, `jit` and `os.time/date/clock`. File access (`io`), `require` and running programs are not available, so a downloaded widget cannot touch your files.
+
+### Saved values
+`!save:`, `breezedesk.save` and `save = true` on an `input` keep values when Breezedesk closes. When the widget loads they come back as variables (`{count}`, `{tasks.0.text}`), winning over `[variables]`.
+
+They are stored in `widgets/.data/<file name of the widget>.json`, up to 1 MB per widget, as plain text: do not keep passwords there. Renaming the `.toml` file starts empty; delete the `.json` to reset a widget. Exported packages do not include them.
 
 ## Notes and limits
 - **Temperatures:** with [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) running, CPU and GPU temperatures (any brand) come from it. Without it, the CPU temperature uses Windows' ACPI sensor, which many PCs do not expose, and the GPU temperature works with NVIDIA drivers. A missing sensor shows as `null`.
@@ -264,6 +277,7 @@ function clicked() breezedesk.set("count", (breezedesk.get("count") or 0) + 1) e
 | `src/media.rs`, `src/audio.rs` | Now playing, audio loopback + FFT |
 | `src/web.rs` | Downloads, JSON and RSS |
 | `src/script.rs` | LuaJIT |
+| `src/store.rs`, `src/input.rs` | Values saved between runs, typing in text fields |
 | `src/actions.rs` | Click actions |
 | `src/update.rs` | Automatic updates from GitHub Releases |
 | `src/package.rs` | `.breeze` widget packages (shared with the editor) |

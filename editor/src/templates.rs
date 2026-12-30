@@ -18,6 +18,7 @@ pub fn widget_templates() -> Vec<Template> {
         tp("gauge", t("Medidor de CPU", "CPU gauge"), t("Um medidor circular com a porcentagem no meio.", "A circular gauge with the percentage inside.")),
         tp("media", t("Música", "Music"), t("O que está tocando, com tocar/pausar e próxima.", "What is playing, with play/pause and next.")),
         tp("calendar", t("Calendário", "Calendar"), t("O mês atual com o dia de hoje destacado.", "The current month with today highlighted.")),
+        tp("todo", t("Lista de tarefas", "To-do list"), t("Digite tarefas, marque as feitas. A lista fica guardada.", "Type tasks, check them off. The list is remembered.")),
         tp("note", t("Lembrete", "Note"), t("Um bloco com o seu próprio texto.", "A card with your own text.")),
         tp("blank", t("Em branco", "Blank"), t("Só o fundo, para montar do zero.", "Just the background, to build from scratch.")),
     ]
@@ -41,7 +42,35 @@ pub fn widget_toml(id: &str, name: &str) -> String {
     }
 }
 
+/// The to-do list's script, shared with the example widget. It has no texts to
+/// translate, and each widget keeps its own list.
+const TODO_LUA: (&str, &str) = ("todo.lua", include_str!("../../widgets/todo.lua"));
+
+/// Files a template needs besides its .toml: (name, contents).
+pub fn extra_files(id: &str) -> &'static [(&'static str, &'static str)] {
+    if id == "todo" { &[TODO_LUA] } else { &[] }
+}
+
+/// The example to-do widget, with its texts in the editor's language.
+fn todo_toml() -> String {
+    let texts = [
+        ("title = \"Tasks\"", "title = \"Tarefas\""),
+        ("hint = \"Add a task...\"", "hint = \"Nova tarefa...\""),
+        ("empty = \"Nothing to do. Enjoy!\"", "empty = \"Nada para fazer. Aproveite!\""),
+        ("left = \"to do\"", "left = \"a fazer\""),
+        ("clear = \"Clear done\"", "clear = \"Limpar feitas\""),
+    ];
+    let mut s = include_str!("../../widgets/todo.toml").replace("\r\n", "\n");
+    for (en, pt) in texts {
+        s = s.replacen(en, t(pt, en), 1);
+    }
+    s.replacen("x = 680\ny = 340", "x = 200\ny = 200", 1)
+}
+
 fn widget_toml_raw(id: &str) -> String {
+    if id == "todo" {
+        return todo_toml();
+    }
     let name = "widget";
     let head = |w: i32, h: i32, update: i32| {
         format!(
@@ -117,6 +146,7 @@ pub fn element_cards() -> Vec<ElementCard> {
         c("image", t("Imagem", "Image"), t("Uma foto, ícone ou a capa da música.", "A picture, icon or the music cover.")),
         c("rect", t("Retângulo", "Rectangle"), t("Uma forma colorida, para fundos e divisórias.", "A colored shape, for backgrounds and dividers.")),
         c("spectrum", t("Visualizador de áudio", "Audio visualizer"), t("Barras que dançam com o som do PC.", "Bars that dance to the PC's sound.")),
+        c("input", t("Campo de texto", "Text field"), t("Um campo para digitar, que pode lembrar o texto.", "A field to type in, that can remember its text.")),
         c("calendar", t("Calendário", "Calendar"), t("O mês atual com o dia de hoje destacado.", "The current month with today highlighted.")),
     ]
 }
@@ -195,6 +225,17 @@ pub fn new_element(ty: &str, y: i64, width: i64) -> Table {
             tb["radius"] = value(2i64);
             tb["color"] = value("#5AC8FA");
         }
+        "input" => {
+            // A name of its own, so two fields do not share their text by accident.
+            tb["variable"] = value(format!("note{y}"));
+            tb["placeholder"] = value(t("Escreva aqui...", "Type here..."));
+            tb["save"] = value(true);
+            tb["x"] = value(x);
+            tb["y"] = value(y);
+            tb["w"] = value(w);
+            tb["h"] = value(32i64);
+            tb["radius"] = value(8i64);
+        }
         "calendar" => {
             tb["x"] = value(x);
             tb["y"] = value(y);
@@ -238,6 +279,7 @@ mod tests {
             for tp in widget_templates() {
                 let s = widget_toml(tp.id, "Meu \"widget\" \u{7}");
                 let doc: toml_edit::DocumentMut = s.parse().unwrap_or_else(|e| panic!("{}: {e}\n{s}", tp.id));
+                assert!(tp.id != "todo" || doc["variables"]["title"].as_str() == Some(t("Tarefas", "Tasks")));
                 assert_eq!(doc["name"].as_str(), Some("Meu \"widget\" \u{7}"));
                 if let Ok(dir) = std::env::var("DUMP_TEMPLATES") {
                     std::fs::write(format!("{dir}/{}-{lang}.toml", tp.id), widget_toml(tp.id, &format!("{}-{lang}", tp.id))).unwrap();

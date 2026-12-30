@@ -367,6 +367,42 @@ pub enum Kind {
         #[serde(default = "zero")]
         offset: Expr,
     },
+    /// One-line text field. What is typed goes into the variable `variable`.
+    Input {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        variable: String,
+        /// Shown while the field is empty.
+        #[serde(default)]
+        placeholder: Text,
+        #[serde(default = "default_size")]
+        size: f32,
+        #[serde(default = "white")]
+        color: ColorSpec,
+        #[serde(default = "dim")]
+        placeholder_color: ColorSpec,
+        #[serde(default = "default_field")]
+        background: ColorSpec,
+        #[serde(default)]
+        radius: f32,
+        border: Option<ColorSpec>,
+        /// Border (and caret) while typing.
+        #[serde(default = "default_today")]
+        focus_color: ColorSpec,
+        #[serde(default = "one")]
+        border_width: f32,
+        /// Characters.
+        #[serde(default = "default_max_length")]
+        max_length: usize,
+        /// Remember the text between runs.
+        #[serde(default)]
+        save: bool,
+        /// Run when Enter is pressed.
+        #[serde(default)]
+        on_submit: Actions,
+    },
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -400,7 +436,7 @@ impl Element {
     /// Takes left/middle clicks: the widget can't be dragged from it.
     /// (Scrolling, right-click and hover work while dragging too.)
     pub fn clickable(&self) -> bool {
-        !(self.on_click.is_empty() && self.on_middle_click.is_empty())
+        !(self.on_click.is_empty() && self.on_middle_click.is_empty()) || matches!(self.kind, Kind::Input { .. })
     }
 
     pub fn interactive(&self) -> bool {
@@ -410,7 +446,7 @@ impl Element {
             && self.on_scroll_up.is_empty()
             && self.on_scroll_down.is_empty()
             && self.hover_color.is_none()
-            && !matches!(self.kind, Kind::Image { hover_path: Some(_), .. }))
+            && !matches!(self.kind, Kind::Image { hover_path: Some(_), .. } | Kind::Input { .. }))
     }
 
     /// Every variable/function the element uses.
@@ -472,6 +508,13 @@ impl Element {
                 }
                 e(offset, f);
             }
+            Kind::Input { placeholder, color, placeholder_color, background, border, focus_color, on_submit, .. } => {
+                placeholder.0.names(f);
+                for c in [color, placeholder_color, background, focus_color].into_iter().chain(border) {
+                    c.names(f);
+                }
+                on_submit.0.iter().for_each(|t| t.names(f));
+            }
         }
     }
 }
@@ -519,6 +562,11 @@ pub struct WidgetConfig {
     /// Folder of the .toml file (paths are relative to it).
     #[serde(skip)]
     pub dir: PathBuf,
+    /// Name of the .toml file without the extension: saved values are kept under
+    /// it (None = not kept, for previews and tests). Not the widget's `name`, so
+    /// renaming a widget does not lose them.
+    #[serde(skip)]
+    pub data_name: Option<String>,
 }
 
 impl WidgetConfig {
@@ -534,6 +582,8 @@ fn white() -> ColorSpec { ColorSpec::fixed(Rgba::WHITE) }
 fn dim() -> ColorSpec { ColorSpec::fixed(Rgba { r: 255, g: 255, b: 255, a: 110 }) }
 fn default_today() -> ColorSpec { ColorSpec::fixed(Rgba { r: 90, g: 200, b: 250, a: 255 }) }
 fn default_size() -> f32 { 14.0 }
+fn default_field() -> ColorSpec { ColorSpec::fixed(Rgba { r: 255, g: 255, b: 255, a: 20 }) }
+fn default_max_length() -> usize { 200 }
 fn default_update() -> u32 { 1000 }
 fn default_interval() -> u64 { 600 }
 fn default_bars() -> usize { 32 }
@@ -564,6 +614,7 @@ pub fn load_dir(dir: &Path) -> (Vec<WidgetConfig>, Vec<String>) {
         }) {
             Ok(mut w) if w.enabled => {
                 w.dir = dir.to_path_buf();
+                w.data_name = p.file_stem().map(|s| s.to_string_lossy().into_owned());
                 widgets.push(w);
             }
             Ok(_) => {}
@@ -586,6 +637,8 @@ pub const EXAMPLES: &[(&str, &[u8])] = &[
     ("launcher.toml", include_bytes!("../widgets/launcher.toml")),
     ("calendar.toml", include_bytes!("../widgets/calendar.toml")),
     ("processes.toml", include_bytes!("../widgets/processes.toml")),
+    ("todo.toml", include_bytes!("../widgets/todo.toml")),
+    ("todo.lua", include_bytes!("../widgets/todo.lua")),
     ("assets/breezedesk.png", include_bytes!("../widgets/assets/breezedesk.png")),
 ];
 

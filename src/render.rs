@@ -416,7 +416,7 @@ pub fn render_recorded(
                 continue;
             }
             let hover = w.hovered == Some(i);
-            let (b, anim) = p.element(el, hover, pm, fonts, images, st);
+            let (b, anim) = p.element(el, hover, w.focus == Some(i), pm, fonts, images, st);
             st.bounds = b;
             animating |= anim;
         }
@@ -477,6 +477,7 @@ impl Painter<'_> {
         &self,
         el: &Element,
         hover: bool,
+        focused: bool,
         pm: &mut Pixmap,
         fonts: &mut Fonts,
         images: &mut Images,
@@ -616,6 +617,7 @@ impl Painter<'_> {
                     Some(b)
                 }
                 Kind::Calendar { .. } => self.calendar(el, pm, fonts, color),
+                Kind::Input { .. } => self.input(el, focused, pm, fonts, st, color),
                 Kind::Text { x, y, text, size, color: c, align, font, bold, italic, wrap, max_lines } => {
                     let raw = text.0.render(ctx);
                     let (f, fake_bold) = fonts.styled(font.as_deref().unwrap_or(&self.wd.cfg.font), *bold, *italic)?;
@@ -654,6 +656,67 @@ impl Painter<'_> {
             }
         })();
         (bounds, animating)
+    }
+
+    /// A text field: box, then the text (or the placeholder) and the caret,
+    /// drawn aside so that long text is cut at the edges and scrolls.
+    fn input(&self, el: &Element, focused: bool, pm: &mut Pixmap, fonts: &mut Fonts, st: &mut ElState, color: impl Fn(&ColorSpec) -> Rgba) -> Option<Rect> {
+        let Kind::Input { x, y, w, h, variable, placeholder, size, color: c, placeholder_color, background, radius, border, focus_color, border_width, .. } =
+            &el.kind
+        else {
+            return None;
+        };
+        let (s, ctx) = (self.s, self.ctx);
+        let b = Rect::from_xywh(*x, *y, *w, *h)?;
+        let t = self.rotation(el, b);
+        let accent = focus_color.resolve(ctx);
+        fill(pm, &rounded_rect(*x, *y, *w, *h, *radius)?, background.resolve(ctx), t);
+        let edge = if focused { Some(accent) } else { border.as_ref().map(|c| c.resolve(ctx)) };
+        if let (Some(c), Some(path)) = (edge.filter(|_| *border_width > 0.0), rounded_rect(x + border_width / 2.0, y + border_width / 2.0, w - border_width, h - border_width, *radius)) {
+            stroke(pm, &path, c, *border_width, LineCap::Butt, t);
+        }
+
+        let text = ctx.var(variable).unwrap_or(Value::Null).to_string();
+        let f = fonts.styled(&self.wd.cfg.font, false, false)?.0;
+        let px = size * s;
+        let (_, line_h) = fonts.line_metrics(&f, px);
+        // Pen position before each character, and after the last one.
+        let mut stops = vec![0.0f32];
+        for ch in text.chars() {
+            stops.push(stops[stops.len() - 1] + fonts.line_width(&f, ch.encode_utf8(&mut [0; 4]), px));
+        }
+        let pad = (size * 0.55).min(w / 4.0);
+        let caret_w = (1.5 * s).round().max(1.0);
+        let (iw, ih) = ((w - 2.0 * pad) * s + caret_w, h * s);
+        let caret = stops[self.wd.caret.min(stops.len() - 1)];
+        let max = (stops[stops.len() - 1] - (iw - caret_w)).max(0.0);
+        // Keep the caret in sight; show the start again when the field is left.
+        st.scroll = if focused { st.scroll.clamp((caret - (iw - caret_w)).max(0.0), caret).min(max) } else { 0.0 };
+        st.stops = stops.iter().map(|p| x + pad + (p - st.scroll) / s).collect();
+
+        let mut tmp = Pixmap::new(iw.ceil().max(1.0) as u32, ih.ceil().max(1.0) as u32)?;
+        let ty = (ih - line_h) / 2.0;
+        if text.is_empty() {
+            let hint = placeholder.0.render(ctx);
+            draw_text(&mut tmp, fonts, &f, &[hint], 0.0, ty, px, placeholder_color.resolve(ctx), Align::Left, 0.0);
+        } else {
+            draw_text(&mut tmp, fonts, &f, &[text], -st.scroll, ty, px, color(c), Align::Left, 0.0);
+        }
+        if focused {
+            if let Some(r) = Rect::from_xywh((caret - st.scroll).round(), ty.max(0.0), caret_w, line_h.min(ih)) {
+                tmp.fill_rect(r, &paint(accent), Transform::identity(), None);
+            }
+        }
+        let rotated = t != self.base;
+        let paint = PixmapPaint { quality: if rotated { FilterQuality::Bicubic } else { FilterQuality::Nearest }, ..Default::default() };
+        // Not rotated: on whole pixels, so the text stays sharp.
+        let t = if rotated {
+            t.pre_translate(x + pad, *y).pre_scale(1.0 / s, 1.0 / s)
+        } else {
+            Transform::from_translate(((x + pad) * s).round(), (y * s).round())
+        };
+        pm.draw_pixmap(0, 0, tmp.as_ref(), &paint, t, None);
+        Some(b)
     }
 
     fn calendar(&self, el: &Element, pm: &mut Pixmap, fonts: &mut Fonts, color: impl Fn(&ColorSpec) -> Rgba) -> Option<Rect> {

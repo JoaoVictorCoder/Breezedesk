@@ -521,6 +521,16 @@ impl Editor {
         let taken: Vec<String> = self.files.iter().map(|f| f.name()).collect();
         let (path, name) = unique_names(&self.dir, wanted, &taken);
         let body = templates::widget_toml(template, &name);
+        // Before the widget, which is loaded as soon as it appears.
+        for (file, text) in templates::extra_files(template) {
+            let p = self.dir.join(file);
+            if !p.exists() {
+                if let Err(e) = std::fs::write(&p, text) {
+                    self.status = format!("{} {e}", t("Não foi possível criar o widget:", "Could not create the widget:"));
+                    return;
+                }
+            }
+        }
         match std::fs::write(&path, &body) {
             Ok(()) => {
                 self.baseline.insert(path.clone(), body.clone());

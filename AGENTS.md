@@ -27,12 +27,14 @@ Cargo workspace with two crates: the app (`.`) and the editor (`editor/`).
 | `src/web.rs` | `[[web]]` downloads: JSON, RSS/Atom, text (one background thread) |
 | `src/script.rs` | Embedded LuaJIT (`mlua`, vendored), sandboxed |
 | `src/actions.rs` | Click actions |
+| `src/store.rs` | Values a widget keeps between runs (`!save:`, `breezedesk.save`), in `widgets/.data/` |
+| `src/input.rs` | Typing in `input` elements: focus, caret, editing (platform independent). The window code only turns key events into `input::Key` |
 | `src/snap.rs` | Snapping while dragging (pure, tested) |
 | `src/package.rs` | `.breeze` widget packages. **Shared with the editor** via `#[path]` |
 | `src/update.rs` | Self-update from GitHub Releases (checks `.sha256`) |
 | `src/desk.rs`, `src/sysfont.rs`, `src/locale.rs`, `src/log.rs` | Shared desktop bits, system fonts, date language, log file |
 | `src/win.rs`, `src/tray.rs` | **Windows only**: layered windows, input, timers, blur, tray, settings |
-| `src/linux/` | **Linux only**: event loop (`mod.rs`), `wayland.rs` (layer-shell), `x11.rs` (ARGB windows, used on GNOME), `tray.rs` (StatusNotifierItem), `ipc.rs` (control socket), `sys.rs` |
+| `src/linux/` | **Linux only**: event loop (`mod.rs`), `wayland.rs` (layer-shell), `x11.rs` (ARGB windows, used on GNOME), `keys.rs` (keyboard layouts and accents, libxkbcommon), `tray.rs` (StatusNotifierItem), `ipc.rs` (control socket), `sys.rs` |
 | `editor/src/` | Breezedesk Editor (egui/eframe, glow), a separate exe. Edits the widget TOML with `toml_edit`, keeping comments. `main.rs`: app, undo/redo, dialogs, Linux control bar; `fields.rs`: friendly name, hint, group, control and default of every known key (defaults must match `src/config.rs`); `controls.rs`: the input controls; `templates.rs`: new-widget templates and new-element presets; `i18n.rs`: PT/EN strings |
 | `widgets/` | Bundled example widgets. `config::tests::examples_parse` parses all of them |
 | `installer/` | Windows NSIS installer, icon, manifest; `installer/linux/install.sh` |
