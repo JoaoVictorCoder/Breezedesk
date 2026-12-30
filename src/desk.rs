@@ -169,6 +169,8 @@ fn inputs(w: &Widget, m: &Metrics, opacity: u8) -> u64 {
             (running, (v * st.anim_px * 2.0).round() as i64).hash(&mut h);
         }
         match el.kind {
+            // Which field is being typed in, and where (its text is a variable).
+            Kind::Input { .. } => (w.focus, w.caret).hash(&mut h),
             Kind::Graph { .. } => st.history.iter().for_each(|v| v.to_bits().hash(&mut h)),
             Kind::Image { .. } => cover = true,
             // The visualizer reads the audio directly; silence gives the same bars.

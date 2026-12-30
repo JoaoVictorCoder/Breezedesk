@@ -1,0 +1,497 @@
+# To-do list. Type a task and press Enter; click a task to mark it as done, and
+# × to remove it. Scroll to see more than 8 tasks. The list is remembered
+# between runs (todo.lua saves it with breezedesk.save).
+name = "todo"
+x = 680
+y = 340
+width = 360
+height = 340
+update_ms = 60000       # clicks and typing redraw it right away
+script = "todo.lua"
+
+[variables]
+title = "Tasks"
+hint = "Add a task..."
+empty = "Nothing to do. Enjoy!"
+left = "to do"
+clear = "Clear done"
+accent = "#5AC8FA"
+task = ""               # what is being typed
+
+[background]
+color = "#0E0F14B0"
+radius = 16
+border = "#FFFFFF22"
+
+[[element]]
+type = "text"
+x = 16
+y = 12
+size = 17
+bold = true
+text = "{title}"
+
+[[element]]
+type = "text"
+x = 344
+y = 14
+size = 13
+align = "right"
+color = "#FFFFFFAA"
+text = "{open} {left}"
+visible = "total > 0"
+
+[[element]]
+type = "input"
+variable = "task"
+placeholder = "{hint}"
+x = 14
+y = 42
+w = 332
+h = 32
+size = 14
+radius = 8
+focus_color = "accent"
+on_submit = "!lua:add(task)"
+
+[[element]]
+type = "text"
+x = 180
+y = 180
+size = 14
+align = "center"
+color = "#FFFFFF80"
+text = "{empty}"
+visible = "total == 0"
+
+# Scrolling anywhere on the list moves it
+[[element]]
+type = "rect"
+x = 10
+y = 84
+w = 340
+h = 224
+color = "#FFFFFF00"
+on_scroll_up = "!lua:scroll(-1)"
+on_scroll_down = "!lua:scroll(1)"
+
+# Task 1: row (click = done), check box, text, remove
+[[element]]
+type = "rect"
+x = 10
+y = 84
+w = 340
+h = 28
+radius = 7
+color = "#FFFFFF00"
+hover_color = "#FFFFFF12"
+visible = "rows.0.text"
+on_click = "!lua:toggle(0)"
+on_scroll_up = "!lua:scroll(-1)"
+on_scroll_down = "!lua:scroll(1)"
+
+[[element]]
+type = "rect"
+x = 18
+y = 91
+w = 14
+h = 14
+radius = 4
+color = "rows.0.done ? accent : '#FFFFFF00'"
+border = "rows.0.done ? accent : '#FFFFFF90'"
+border_width = 1.5
+visible = "rows.0.text"
+
+[[element]]
+type = "text"
+x = 42
+y = 88
+size = 14
+wrap = 274
+max_lines = 1
+color = "rows.0.done ? '#FFFFFF66' : '#FFFFFF'"
+text = "{rows.0.text}"
+visible = "rows.0.text"
+
+[[element]]
+type = "text"
+x = 334
+y = 86
+size = 16
+align = "center"
+color = "#FFFFFF55"
+hover_color = "#FF6B6B"
+text = "×"
+visible = "rows.0.text"
+on_click = "!lua:remove(0)"
+
+# Task 2: row (click = done), check box, text, remove
+[[element]]
+type = "rect"
+x = 10
+y = 112
+w = 340
+h = 28
+radius = 7
+color = "#FFFFFF00"
+hover_color = "#FFFFFF12"
+visible = "rows.1.text"
+on_click = "!lua:toggle(1)"
+on_scroll_up = "!lua:scroll(-1)"
+on_scroll_down = "!lua:scroll(1)"
+
+[[element]]
+type = "rect"
+x = 18
+y = 119
+w = 14
+h = 14
+radius = 4
+color = "rows.1.done ? accent : '#FFFFFF00'"
+border = "rows.1.done ? accent : '#FFFFFF90'"
+border_width = 1.5
+visible = "rows.1.text"
+
+[[element]]
+type = "text"
+x = 42
+y = 116
+size = 14
+wrap = 274
+max_lines = 1
+color = "rows.1.done ? '#FFFFFF66' : '#FFFFFF'"
+text = "{rows.1.text}"
+visible = "rows.1.text"
+
+[[element]]
+type = "text"
+x = 334
+y = 114
+size = 16
+align = "center"
+color = "#FFFFFF55"
+hover_color = "#FF6B6B"
+text = "×"
+visible = "rows.1.text"
+on_click = "!lua:remove(1)"
+
+# Task 3: row (click = done), check box, text, remove
+[[element]]
+type = "rect"
+x = 10
+y = 140
+w = 340
+h = 28
+radius = 7
+color = "#FFFFFF00"
+hover_color = "#FFFFFF12"
+visible = "rows.2.text"
+on_click = "!lua:toggle(2)"
+on_scroll_up = "!lua:scroll(-1)"
+on_scroll_down = "!lua:scroll(1)"
+
+[[element]]
+type = "rect"
+x = 18
+y = 147
+w = 14
+h = 14
+radius = 4
+color = "rows.2.done ? accent : '#FFFFFF00'"
+border = "rows.2.done ? accent : '#FFFFFF90'"
+border_width = 1.5
+visible = "rows.2.text"
+
+[[element]]
+type = "text"
+x = 42
+y = 144
+size = 14
+wrap = 274
+max_lines = 1
+color = "rows.2.done ? '#FFFFFF66' : '#FFFFFF'"
+text = "{rows.2.text}"
+visible = "rows.2.text"
+
+[[element]]
+type = "text"
+x = 334
+y = 142
+size = 16
+align = "center"
+color = "#FFFFFF55"
+hover_color = "#FF6B6B"
+text = "×"
+visible = "rows.2.text"
+on_click = "!lua:remove(2)"
+
+# Task 4: row (click = done), check box, text, remove
+[[element]]
+type = "rect"
+x = 10
+y = 168
+w = 340
+h = 28
+radius = 7
+color = "#FFFFFF00"
+hover_color = "#FFFFFF12"
+visible = "rows.3.text"
+on_click = "!lua:toggle(3)"
+on_scroll_up = "!lua:scroll(-1)"
+on_scroll_down = "!lua:scroll(1)"
+
+[[element]]
+type = "rect"
+x = 18
+y = 175
+w = 14
+h = 14
+radius = 4
+color = "rows.3.done ? accent : '#FFFFFF00'"
+border = "rows.3.done ? accent : '#FFFFFF90'"
+border_width = 1.5
+visible = "rows.3.text"
+
+[[element]]
+type = "text"
+x = 42
+y = 172
+size = 14
+wrap = 274
+max_lines = 1
+color = "rows.3.done ? '#FFFFFF66' : '#FFFFFF'"
+text = "{rows.3.text}"
+visible = "rows.3.text"
+
+[[element]]
+type = "text"
+x = 334
+y = 170
+size = 16
+align = "center"
+color = "#FFFFFF55"
+hover_color = "#FF6B6B"
+text = "×"
+visible = "rows.3.text"
+on_click = "!lua:remove(3)"
+
+# Task 5: row (click = done), check box, text, remove
+[[element]]
+type = "rect"
+x = 10
+y = 196
+w = 340
+h = 28
+radius = 7
+color = "#FFFFFF00"
+hover_color = "#FFFFFF12"
+visible = "rows.4.text"
+on_click = "!lua:toggle(4)"
+on_scroll_up = "!lua:scroll(-1)"
+on_scroll_down = "!lua:scroll(1)"
+
+[[element]]
+type = "rect"
+x = 18
+y = 203
+w = 14
+h = 14
+radius = 4
+color = "rows.4.done ? accent : '#FFFFFF00'"
+border = "rows.4.done ? accent : '#FFFFFF90'"
+border_width = 1.5
+visible = "rows.4.text"
+
+[[element]]
+type = "text"
+x = 42
+y = 200
+size = 14
+wrap = 274
+max_lines = 1
+color = "rows.4.done ? '#FFFFFF66' : '#FFFFFF'"
+text = "{rows.4.text}"
+visible = "rows.4.text"
+
+[[element]]
+type = "text"
+x = 334
+y = 198
+size = 16
+align = "center"
+color = "#FFFFFF55"
+hover_color = "#FF6B6B"
+text = "×"
+visible = "rows.4.text"
+on_click = "!lua:remove(4)"
+
+# Task 6: row (click = done), check box, text, remove
+[[element]]
+type = "rect"
+x = 10
+y = 224
+w = 340
+h = 28
+radius = 7
+color = "#FFFFFF00"
+hover_color = "#FFFFFF12"
+visible = "rows.5.text"
+on_click = "!lua:toggle(5)"
+on_scroll_up = "!lua:scroll(-1)"
+on_scroll_down = "!lua:scroll(1)"
+
+[[element]]
+type = "rect"
+x = 18
+y = 231
+w = 14
+h = 14
+radius = 4
+color = "rows.5.done ? accent : '#FFFFFF00'"
+border = "rows.5.done ? accent : '#FFFFFF90'"
+border_width = 1.5
+visible = "rows.5.text"
+
+[[element]]
+type = "text"
+x = 42
+y = 228
+size = 14
+wrap = 274
+max_lines = 1
+color = "rows.5.done ? '#FFFFFF66' : '#FFFFFF'"
+text = "{rows.5.text}"
+visible = "rows.5.text"
+
+[[element]]
+type = "text"
+x = 334
+y = 226
+size = 16
+align = "center"
+color = "#FFFFFF55"
+hover_color = "#FF6B6B"
+text = "×"
+visible = "rows.5.text"
+on_click = "!lua:remove(5)"
+
+# Task 7: row (click = done), check box, text, remove
+[[element]]
+type = "rect"
+x = 10
+y = 252
+w = 340
+h = 28
+radius = 7
+color = "#FFFFFF00"
+hover_color = "#FFFFFF12"
+visible = "rows.6.text"
+on_click = "!lua:toggle(6)"
+on_scroll_up = "!lua:scroll(-1)"
+on_scroll_down = "!lua:scroll(1)"
+
+[[element]]
+type = "rect"
+x = 18
+y = 259
+w = 14
+h = 14
+radius = 4
+color = "rows.6.done ? accent : '#FFFFFF00'"
+border = "rows.6.done ? accent : '#FFFFFF90'"
+border_width = 1.5
+visible = "rows.6.text"
+
+[[element]]
+type = "text"
+x = 42
+y = 256
+size = 14
+wrap = 274
+max_lines = 1
+color = "rows.6.done ? '#FFFFFF66' : '#FFFFFF'"
+text = "{rows.6.text}"
+visible = "rows.6.text"
+
+[[element]]
+type = "text"
+x = 334
+y = 254
+size = 16
+align = "center"
+color = "#FFFFFF55"
+hover_color = "#FF6B6B"
+text = "×"
+visible = "rows.6.text"
+on_click = "!lua:remove(6)"
+
+# Task 8: row (click = done), check box, text, remove
+[[element]]
+type = "rect"
+x = 10
+y = 280
+w = 340
+h = 28
+radius = 7
+color = "#FFFFFF00"
+hover_color = "#FFFFFF12"
+visible = "rows.7.text"
+on_click = "!lua:toggle(7)"
+on_scroll_up = "!lua:scroll(-1)"
+on_scroll_down = "!lua:scroll(1)"
+
+[[element]]
+type = "rect"
+x = 18
+y = 287
+w = 14
+h = 14
+radius = 4
+color = "rows.7.done ? accent : '#FFFFFF00'"
+border = "rows.7.done ? accent : '#FFFFFF90'"
+border_width = 1.5
+visible = "rows.7.text"
+
+[[element]]
+type = "text"
+x = 42
+y = 284
+size = 14
+wrap = 274
+max_lines = 1
+color = "rows.7.done ? '#FFFFFF66' : '#FFFFFF'"
+text = "{rows.7.text}"
+visible = "rows.7.text"
+
+[[element]]
+type = "text"
+x = 334
+y = 282
+size = 16
+align = "center"
+color = "#FFFFFF55"
+hover_color = "#FF6B6B"
+text = "×"
+visible = "rows.7.text"
+on_click = "!lua:remove(7)"
+
+[[element]]
+type = "text"
+x = 344
+y = 314
+size = 12
+align = "right"
+color = "#FFFFFF80"
+hover_color = "#FFFFFF"
+text = "{clear}"
+visible = "open < total"
+on_click = "!lua:clear_done"
+
+[[element]]
+type = "text"
+x = 16
+y = 314
+size = 12
+color = "#FFFFFF66"
+text = "{first + 1}-{last} / {total}"
+visible = "total > 8"
