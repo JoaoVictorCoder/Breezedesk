@@ -3,6 +3,13 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.9.1] - 2026-12-30
+### Fixed
+- **Breezedesk never runs twice.** Opening it again (Start menu, shortcut, `.breeze` package, start on login) no longer starts a second copy with duplicate widgets: the running one shows its widgets and a notification instead. Windows uses a named mutex and Linux a lock file (`flock`) next to the control socket; both are released by the system when Breezedesk exits or crashes, so a crash never blocks the next start. The editor can still be opened more than once.
+- Starting Breezedesk a second time no longer empties the running copy's `breezedesk.log`.
+
+## [0.9.0] - 2026-12-09
 ### Added
 - **Linux version**, for KDE Plasma, GNOME, Hyprland, COSMIC and other desktops (`Breezedesk-linux-x86_64.tar.gz` / `-aarch64`, installed with `install.sh`, no root needed).
   - Wayland compositors with layer-shell (KDE, Hyprland, Sway, COSMIC...) get layer surfaces on the desktop layer; GNOME and X11 sessions get ARGB X11 windows. Fractional scaling, KWin blur, click-through, dragging with snap, hover cursor.
