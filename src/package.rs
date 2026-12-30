@@ -29,9 +29,10 @@ fn allowed(p: &Path) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| ALLOWED.contains(&e.to_lowercase().as_str()))
 }
 
-/// A path that stays inside the widgets folder (no "..", no drive, no root).
+/// A path that stays inside the widgets folder (no "..", no drive, no root),
+/// and not in a hidden folder (`.data` has what the user's widgets saved).
 fn safe_relative(p: &Path) -> bool {
-    p.components().all(|c| matches!(c, Component::Normal(_))) && p.components().next().is_some()
+    p.components().all(|c| matches!(c, Component::Normal(n) if !n.to_string_lossy().starts_with('.'))) && p.components().next().is_some()
 }
 
 impl Package {
@@ -208,5 +209,6 @@ mod tests {
         assert!(bad("a.breeze", "../evil.toml").is_err());
         assert!(bad("b.breeze", "virus.exe").is_err());
         assert!(bad("c.breeze", "/etc/x.toml").is_err());
+        assert!(bad("d.breeze", ".data/todo.json").is_err()); // the user's saved data
     }
 }

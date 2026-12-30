@@ -5,8 +5,10 @@
 //! and the window switcher, kept below normal windows ("bottom"/"normal"
 //! widgets) or above them ("top").
 
-use super::{Backend, Event, Spec};
+use super::keys::{self, Compose};
+use super::{Backend, Event, Pointer, Spec};
 use crate::config::ZOrder;
+use crate::input::Key;
 use crate::snap::Rect;
 use std::collections::HashMap;
 use std::os::fd::{AsRawFd, RawFd};
@@ -39,6 +41,9 @@ x11rb::atom_manager! {
         WM_DELETE_WINDOW,
         RESOURCE_MANAGER,
         UTF8_STRING,
+        CLIPBOARD,
+        BREEZEDESK_PASTE,
+        _NET_WM_USER_TIME,
     }
 }
 
@@ -62,6 +67,11 @@ pub struct X11 {
     colormap: Colormap,
     atoms: Atoms,
     hand: Cursor,
+    ibeam: Cursor,
+    /// Accents being typed (started with the first text field).
+    compose: Option<Compose>,
+    /// Time of the last click or key (asked for by focus and paste requests).
+    time: Timestamp,
     scale: f32,
     has_shape: bool,
     wins: HashMap<usize, Win>,
@@ -110,6 +120,8 @@ impl X11 {
         conn.open_font(font, b"cursor").map_err(|e| e.to_string())?;
         let hand = conn.generate_id().map_err(|e| e.to_string())?;
         conn.create_glyph_cursor(hand, font, font, 60, 61, 0, 0, 0, 0xffff, 0xffff, 0xffff).map_err(|e| e.to_string())?;
+        let ibeam = conn.generate_id().map_err(|e| e.to_string())?;
+        conn.create_glyph_cursor(ibeam, font, font, 152, 153, 0, 0, 0, 0xffff, 0xffff, 0xffff).map_err(|e| e.to_string())?;
         conn.close_font(font).ok();
         let has_shape = conn.extension_information(shape::X11_EXTENSION_NAME).ok().flatten().is_some();
         // Hear about scaling (resources) and monitor changes.
@@ -127,6 +139,9 @@ impl X11 {
             colormap,
             atoms,
             hand,
+            ibeam,
+            compose: None,
+            time: x11rb::CURRENT_TIME,
             scale,
             has_shape,
             wins: HashMap::new(),
@@ -180,6 +195,14 @@ impl X11 {
         }
     }
 
+    /// The symbol a key gives with these modifiers, from the server's keyboard
+    /// mapping. (On GNOME, XWayland keeps that one up to date with the layout;
+    /// `_XKB_RULES_NAMES` is not.)
+    fn keysym(&self, code: Keycode, state: u16) -> Option<u32> {
+        let map = self.conn.get_keyboard_mapping(code, 1).ok()?.reply().ok()?;
+        keys::pick_symbol(&map.keysyms, state)
+    }
+
     /// Our window → (widget id, window).
     fn find(&self, xid: Window) -> Option<(usize, &Win)> {
         let id = *self.by_xid.get(&xid)?;
@@ -214,11 +237,44 @@ impl X11 {
             XEvent::ButtonPress(e) | XEvent::ButtonRelease(e) => {
                 let pressed = e.response_type & 0x7f == BUTTON_PRESS_EVENT;
                 let Some((id, _)) = self.find(e.event) else { return };
+                self.time = e.time;
                 let (x, y) = (e.event_x as f64, e.event_y as f64);
                 match e.detail {
                     1..=3 => self.pending.push(Event::Button { id, x, y, root: (e.root_x as i32, e.root_y as i32), button: e.detail as u32, pressed }),
                     4 | 5 if pressed => self.pending.push(Event::Scroll { id, x, y, up: e.detail == 4 }),
                     _ => {}
+                }
+            }
+            XEvent::KeyPress(e) => {
+                let Some((id, _)) = self.find(e.event) else { return };
+                self.time = e.time;
+                let state = u16::from(e.state);
+                let Some(sym) = self.keysym(e.detail, state) else { return };
+                let (ctrl, alt) = (state & u16::from(KeyButMask::CONTROL) != 0, state & u16::from(KeyButMask::MOD1) != 0);
+                match keys::translate(self.compose.get_or_insert_with(Compose::new), sym, ctrl, alt) {
+                    keys::Typed::Key(key) => self.pending.push(Event::Key { id, key }),
+                    keys::Typed::Paste => {
+                        // The answer comes as a SelectionNotify event.
+                        let a = &self.atoms;
+                        let _ = self.conn.convert_selection(e.event, a.CLIPBOARD, a.UTF8_STRING, a.BREEZEDESK_PASTE, e.time);
+                    }
+                    keys::Typed::Nothing => {}
+                }
+            }
+            XEvent::SelectionNotify(e) if e.property != x11rb::NONE => {
+                let Some((id, _)) = self.find(e.requestor) else { return };
+                let max = (keys::MAX_PASTE / 4) as u32;
+                let reply = self.conn.get_property(true, e.requestor, e.property, AtomEnum::ANY, 0, max).ok().and_then(|c| c.reply().ok());
+                // (Very long texts come in pieces, with another type: ignored.)
+                if let Some(r) = reply.filter(|r| r.type_ == self.atoms.UTF8_STRING) {
+                    self.pending.push(Event::Key { id, key: Key::Text(String::from_utf8_lossy(&r.value).into_owned()) });
+                }
+            }
+            // (Grabs, e.g. the window switcher or a shortcut, give the focus back.)
+            XEvent::FocusOut(e) if e.mode != NotifyMode::GRAB && e.detail != NotifyDetail::INFERIOR => {
+                if let Some((id, _)) = self.find(e.event) {
+                    self.compose = None;
+                    self.pending.push(Event::Unfocused { id });
                 }
             }
             XEvent::Expose(e) => {
@@ -325,7 +381,9 @@ impl Backend for X11 {
         let Ok(win) = self.conn.generate_id() else { return false };
         let (x, y) = spec.pos;
         let (w, h) = (((spec.size.0 as f32 * self.scale).round() as u32).max(1), ((spec.size.1 as f32 * self.scale).round() as u32).max(1));
-        let mask = EventMask::BUTTON_PRESS
+        let keyboard = if spec.keyboard { EventMask::KEY_PRESS | EventMask::FOCUS_CHANGE } else { EventMask::NO_EVENT };
+        let mask = keyboard
+            | EventMask::BUTTON_PRESS
             | EventMask::BUTTON_RELEASE
             | EventMask::POINTER_MOTION
             | EventMask::ENTER_WINDOW
@@ -355,9 +413,13 @@ impl Backend for X11 {
         let states = [layer, a._NET_WM_STATE_STICKY, a._NET_WM_STATE_SKIP_TASKBAR, a._NET_WM_STATE_SKIP_PAGER];
         self.set_atoms(win, a._NET_WM_STATE, AtomEnum::ATOM, &states);
         self.set_atoms(win, a._NET_WM_DESKTOP, AtomEnum::CARDINAL, &[u32::MAX]);
-        // Never take the keyboard focus.
+        // Never take the keyboard focus, unless there are text fields to type in
+        // (and then only when clicked: user time 0 = no focus when it appears).
+        if spec.keyboard {
+            self.set_atoms(win, a._NET_WM_USER_TIME, AtomEnum::CARDINAL, &[0]);
+        }
         let mut wm_hints = x11rb::properties::WmHints::new();
-        wm_hints.input = Some(false);
+        wm_hints.input = Some(spec.keyboard);
         let _ = wm_hints.set(&self.conn, win);
         let _ = size_hints(x, y, w, h).set_normal_hints(&self.conn, win);
         if spec.click_through && self.has_shape {
@@ -450,9 +512,19 @@ impl Backend for X11 {
         })
     }
 
-    fn set_hand_cursor(&mut self, id: usize, hand: bool) {
+    fn focus(&mut self, id: usize) {
         if let Some(w) = self.wins.get(&id) {
-            let c = if hand { self.hand } else { x11rb::NONE };
+            let _ = self.conn.set_input_focus(InputFocus::PARENT, w.win, self.time);
+        }
+    }
+
+    fn set_cursor(&mut self, id: usize, cursor: Pointer) {
+        if let Some(w) = self.wins.get(&id) {
+            let c = match cursor {
+                Pointer::Hand => self.hand,
+                Pointer::Text => self.ibeam,
+                Pointer::Arrow => x11rb::NONE,
+            };
             let _ = self.conn.change_window_attributes(w.win, &ChangeWindowAttributesAux::new().cursor(c));
         }
     }

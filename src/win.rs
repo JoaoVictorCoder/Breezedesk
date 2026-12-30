@@ -11,6 +11,7 @@ use crate::metrics::Metrics;
 use crate::render::{Fonts, Images};
 use crate::tray::{self, Tray, WM_APP_TRAY};
 use crate::update;
+use crate::input::Key;
 use crate::desk::{load_state, save_state, snapshot, Canvas, SavedState};
 use crate::web::Web;
 use crate::widget::{Mouse, Widget};
@@ -24,6 +25,8 @@ use std::time::SystemTime;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows_sys::Win32::Graphics::Gdi::*;
+use windows_sys::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
+use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::System::Threading::{CreateMutexW, GetCurrentThreadId, WaitForSingleObject};
 use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
@@ -462,6 +465,46 @@ impl App {
     }
 }
 
+impl App {
+    /// A key for the focused text field. False if no field is being typed in.
+    fn key(&mut self, i: usize, key: Key) -> bool {
+        let Some(list) = self.widgets[i].w.key(key, &self.metrics, &self.web) else { return false };
+        queue_actions(&self.widgets[i].w.cfg.name.clone(), list);
+        self.paint(i, false);
+        true
+    }
+
+    fn blur(&mut self, hwnd: HWND) {
+        if let Some(i) = self.index_of(hwnd) {
+            if self.widgets[i].w.blur() {
+                self.paint(i, false);
+            }
+        }
+    }
+}
+
+/// The clipboard's text, for Ctrl+V in a text field.
+fn clipboard_text(hwnd: HWND) -> Option<String> {
+    const CF_UNICODETEXT: u32 = 13;
+    const MAX: usize = 64 * 1024;
+    unsafe {
+        if OpenClipboard(hwnd) == 0 {
+            return None;
+        }
+        let h = GetClipboardData(CF_UNICODETEXT);
+        let p = if h.is_null() { null() } else { GlobalLock(h) as *const u16 };
+        let text = (!p.is_null()).then(|| {
+            let units = std::slice::from_raw_parts(p, (GlobalSize(h) / 2).min(MAX));
+            let end = units.iter().position(|&c| c == 0).unwrap_or(units.len());
+            let s = String::from_utf16_lossy(&units[..end]);
+            GlobalUnlock(h);
+            s
+        });
+        CloseClipboard();
+        text
+    }
+}
+
 fn create_window(w: Widget, positions: &std::collections::BTreeMap<String, [i32; 2]>, shown: bool) -> Option<WinWidget> {
     let cfg = &w.cfg;
     let [x, y] = positions.get(&cfg.name).copied().unwrap_or([cfg.x, cfg.y]);
@@ -728,10 +771,10 @@ fn process_actions() {
             Action::Refresh => {
                 with_app(|a| a.index_by_name(&widget).map(|i| a.paint(i, true)));
             }
-            Action::Set(name, src) => {
+            Action::Set(name, src, save) => {
                 with_app(|a| {
                     let i = a.index_by_name(&widget)?;
-                    if let Err(e) = a.widgets[i].w.set_var(&name, &src, &a.metrics, &a.web) {
+                    if let Err(e) = a.widgets[i].w.set_var(&name, &src, save, &a.metrics, &a.web) {
                         crate::log::log(format!("[{widget}] !set: {e}"));
                     }
                     a.paint(i, true);
@@ -1197,6 +1240,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         // Auto-reload when a widget file changes.
         WM_TIMER if wp == TIMER_WATCH => {
             with_app(|a| {
+                a.widgets.iter().for_each(|w| w.w.store.borrow_mut().flush_due());
                 if snapshot(&a.dir) != a.watch {
                     a.load();
                 }
@@ -1219,17 +1263,21 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             hit.flatten().unwrap_or(HTCLIENT) as LRESULT
         }
         WM_SETCURSOR => {
-            let hand = with_app(|a| {
+            let cursor = with_app(|a| {
                 let mut pt = POINT { x: 0, y: 0 };
                 GetCursorPos(&mut pt);
                 let (i, x, y) = locate(a, hwnd, pt.x, pt.y)?;
                 let s = a.widgets[i].scale;
                 let w = &a.widgets[i].w;
                 let el = w.clickable_at(x as f32 / s, y as f32 / s)?;
-                Some(!w.cfg.elements[el].on_click.is_empty())
+                let el = &w.cfg.elements[el];
+                if matches!(el.kind, config::Kind::Input { .. }) {
+                    return Some(IDC_IBEAM);
+                }
+                (!el.on_click.is_empty()).then_some(IDC_HAND)
             });
-            if hand.flatten().unwrap_or(false) {
-                SetCursor(LoadCursorW(null_mut(), IDC_HAND));
+            if let Some(c) = cursor.flatten() {
+                SetCursor(LoadCursorW(null_mut(), c));
                 return 1;
             }
             DefWindowProcW(hwnd, msg, wp, lp)
@@ -1258,6 +1306,75 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 a.hover(i, inside.then_some((x, y)));
                 Some(())
             });
+            0
+        }
+        // Pressing a text field gives it the keyboard; pressing elsewhere leaves it.
+        WM_LBUTTONDOWN => {
+            let (x, y) = point_of(lp);
+            let typing = with_app(|a| {
+                let i = a.index_of(hwnd)?;
+                let ww = &mut a.widgets[i];
+                if ww.w.focus_at(x as f32 / ww.scale, y as f32 / ww.scale) {
+                    a.paint(i, false);
+                }
+                Some(a.widgets[i].w.focus.is_some())
+            });
+            if typing.flatten().unwrap_or(false) {
+                SetFocus(hwnd);
+            }
+            0
+        }
+        WM_NCLBUTTONDOWN => {
+            with_app(|a| a.blur(hwnd));
+            DefWindowProcW(hwnd, msg, wp, lp)
+        }
+        WM_KILLFOCUS => {
+            with_app(|a| a.blur(hwnd));
+            DefWindowProcW(hwnd, msg, wp, lp)
+        }
+        // Editing keys. Text comes as WM_CHAR, with the layout and accents applied.
+        WM_KEYDOWN => {
+            let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
+            let key = match wp as u16 {
+                VK_DELETE => Key::Delete(ctrl),
+                VK_LEFT => Key::Left(ctrl),
+                VK_RIGHT => Key::Right(ctrl),
+                VK_HOME => Key::Home,
+                VK_END => Key::End,
+                _ => return DefWindowProcW(hwnd, msg, wp, lp),
+            };
+            let used = with_app(|a| a.index_of(hwnd).map(|i| a.key(i, key)));
+            if used.flatten().unwrap_or(false) { 0 } else { DefWindowProcW(hwnd, msg, wp, lp) }
+        }
+        WM_CHAR => {
+            let key = match wp as u32 {
+                0x08 => Key::Backspace(false),
+                0x7F => Key::Backspace(true), // Ctrl+Backspace
+                0x0D => Key::Enter,
+                0x1B => Key::Escape,
+                0x16 => {
+                    // Ctrl+V. Read before borrowing the app: another program may
+                    // have to produce the text, and that can call us back.
+                    let typing = with_app(|a| a.index_of(hwnd).is_some_and(|i| a.widgets[i].w.focus.is_some()));
+                    match typing.unwrap_or(false).then(|| clipboard_text(hwnd)).flatten() {
+                        Some(t) => Key::Text(t),
+                        None => return 0,
+                    }
+                }
+                c if c < 0x20 => return 0, // other shortcuts
+                c => {
+                    // Emoji come as two messages (a surrogate pair).
+                    static HIGH: AtomicU32 = AtomicU32::new(0);
+                    let high = HIGH.swap(if (0xD800..0xDC00).contains(&c) { c } else { 0 }, Ordering::Relaxed);
+                    let units = [high as u16, c as u16];
+                    let units = if (0xDC00..0xE000).contains(&c) { &units[..] } else { &units[1..] };
+                    match String::from_utf16(units) {
+                        Ok(s) => Key::Text(s),
+                        Err(_) => return 0,
+                    }
+                }
+            };
+            with_app(|a| a.index_of(hwnd).map(|i| a.key(i, key)));
             0
         }
         WM_LBUTTONUP | WM_MBUTTONUP => {

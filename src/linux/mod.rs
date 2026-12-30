@@ -11,13 +11,15 @@
 //! editor, or use `breezedesk --toggle`, `--reload`, `--quit`...
 
 mod ipc;
+mod keys;
 pub mod sys;
 mod tray;
 mod wayland;
 mod x11;
 
 use crate::actions::{self, Action};
-use crate::config::ZOrder;
+use crate::config::{Kind, ZOrder};
+use crate::input::Key;
 use crate::desk::{load_state, save_state, snapshot, Canvas, SavedState};
 use crate::metrics::Metrics;
 use crate::render::{Fonts, Images};
@@ -26,7 +28,7 @@ use crate::update;
 use crate::web::Web;
 use crate::widget::{Mouse, Widget};
 use std::collections::VecDeque;
-use std::os::fd::RawFd;
+use std::os::fd::{FromRawFd, OwnedFd, RawFd};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant, SystemTime};
@@ -53,6 +55,17 @@ pub struct Spec {
     pub blur: Option<f32>,
     /// Wayland: output (monitor) name to show it on.
     pub output: Option<String>,
+    /// Has text fields: may take the keyboard when clicked.
+    pub keyboard: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Pointer {
+    #[default]
+    Arrow,
+    Hand,
+    /// Over a text field.
+    Text,
 }
 
 pub enum Event {
@@ -63,6 +76,10 @@ pub enum Event {
     /// 1 = left, 2 = middle, 3 = right.
     Button { id: usize, x: f64, y: f64, root: (i32, i32), button: u32, pressed: bool },
     Scroll { id: usize, x: f64, y: f64, up: bool },
+    /// Typed in the window that has the keyboard.
+    Key { id: usize, key: Key },
+    /// The window lost the keyboard.
+    Unfocused { id: usize },
     /// The device scale of a window changed.
     Rescale { id: usize },
     /// The compositor closed the window (output removed...): re-create it.
@@ -96,7 +113,13 @@ pub trait Backend {
     fn output_of(&self, _id: usize) -> Option<String> {
         None
     }
-    fn set_hand_cursor(&mut self, id: usize, hand: bool);
+    fn set_cursor(&mut self, id: usize, cursor: Pointer);
+    /// Gives the keyboard to a window (one of its text fields was clicked).
+    fn focus(&mut self, id: usize);
+    /// When a held key repeats next (Wayland leaves repeating to us).
+    fn next_repeat(&self) -> Option<Instant> {
+        None
+    }
 }
 
 /// Picks the backend: `BREEZEDESK_BACKEND=wayland|x11`, else Wayland when the
@@ -174,7 +197,9 @@ struct LWidget {
     shown: bool,
     next_update: Instant,
     next_anim: Option<Instant>,
-    hand: bool,
+    cursor: Pointer,
+    /// Typed in: redraw once the waiting events are handled.
+    typed: bool,
 }
 
 struct Drag {
@@ -246,6 +271,7 @@ impl App {
             click_through: cfg.click_through,
             blur: cfg.background.as_ref().filter(|b| b.blur != crate::config::Blur::None).map(|b| b.radius * s),
             output: self.state.outputs.get(&cfg.name).cloned(),
+            keyboard: w.has_inputs(),
         }
     }
 
@@ -288,7 +314,8 @@ impl App {
                 shown,
                 next_update: Instant::now(),
                 next_anim: None,
-                hand: false,
+                cursor: Pointer::Arrow,
+                typed: false,
             });
         }
         self.web.set_jobs(jobs);
@@ -403,10 +430,14 @@ impl App {
         let id = self.widgets[i].id;
         let w = &mut self.widgets[i].w;
         let local = pos.map(|(x, y)| (x as f32 / s, y as f32 / s));
-        let hand = local.and_then(|(x, y)| w.clickable_at(x, y)).is_some_and(|el| !w.cfg.elements[el].on_click.is_empty());
-        if hand != self.widgets[i].hand {
-            self.widgets[i].hand = hand;
-            self.backend.set_hand_cursor(id, hand);
+        let cursor = match local.and_then(|(x, y)| w.clickable_at(x, y)).map(|el| &w.cfg.elements[el]) {
+            Some(el) if matches!(el.kind, Kind::Input { .. }) => Pointer::Text,
+            Some(el) if !el.on_click.is_empty() => Pointer::Hand,
+            _ => Pointer::Arrow,
+        };
+        if cursor != self.widgets[i].cursor {
+            self.widgets[i].cursor = cursor;
+            self.backend.set_cursor(id, cursor);
         }
         let w = &mut self.widgets[i].w;
         if !w.has_hover_effects() {
@@ -509,6 +540,12 @@ impl App {
                 let s = self.widgets[i].scale;
                 match (button, pressed) {
                     (1, true) => {
+                        if self.widgets[i].w.focus_at(x as f32 / s, y as f32 / s) {
+                            if self.widgets[i].w.focus.is_some() {
+                                self.backend.focus(id);
+                            }
+                            self.paint(i, false);
+                        }
                         let w = &self.widgets[i].w;
                         if w.clickable_at(x as f32 / s, y as f32 / s).is_some() {
                             self.pressed = Some(id);
@@ -537,6 +574,21 @@ impl App {
             Event::Scroll { id, x, y, up } => {
                 if let Some(i) = self.index_of(id) {
                     self.mouse(i, x, y, if up { Mouse::ScrollUp } else { Mouse::ScrollDown });
+                }
+            }
+            Event::Key { id, key } => {
+                let Some(i) = self.index_of(id) else { return };
+                if let Some(list) = self.widgets[i].w.key(key, &self.metrics, &self.web) {
+                    let name = self.widgets[i].w.cfg.name.clone();
+                    self.queue.extend(list.into_iter().map(|a| (name.clone(), a)));
+                    self.widgets[i].typed = true;
+                }
+            }
+            Event::Unfocused { id } => {
+                if let Some(i) = self.index_of(id) {
+                    if self.widgets[i].w.blur() {
+                        self.paint(i, false);
+                    }
                 }
             }
             Event::Rescale { id } => {
@@ -603,9 +655,9 @@ impl App {
                         self.paint(i, true);
                     }
                 }
-                Action::Set(name, src) => {
+                Action::Set(name, src, save) => {
                     if let Some(i) = self.index_by_name(&widget) {
-                        if let Err(e) = self.widgets[i].w.set_var(&name, &src, &self.metrics, &self.web) {
+                        if let Err(e) = self.widgets[i].w.set_var(&name, &src, save, &self.metrics, &self.web) {
                             crate::log::log(format!("[{widget}] !set: {e}"));
                         }
                         self.paint(i, true);
@@ -770,6 +822,7 @@ impl App {
         }
         if self.next_watch <= now {
             self.next_watch = now + Duration::from_secs(1);
+            self.widgets.iter().for_each(|w| w.w.store.borrow_mut().flush_due());
             if snapshot(&self.dir) != self.watch {
                 self.load();
             }
@@ -787,6 +840,9 @@ impl App {
             if let Some(t) = w.next_anim {
                 next = next.min(t);
             }
+        }
+        if let Some(t) = self.backend.next_repeat() {
+            next = next.min(t);
         }
         next.saturating_duration_since(Instant::now())
     }
@@ -1008,6 +1064,14 @@ pub fn run(dir: PathBuf) {
         app.backend.dispatch(readable, &mut events);
         for ev in events.drain(..) {
             app.on_event(ev);
+            // Before the next event: Enter must act on the text as it is now,
+            // not after keys typed later.
+            app.process_actions();
+        }
+        for i in 0..app.widgets.len() {
+            if std::mem::take(&mut app.widgets[i].typed) {
+                app.paint(i, false);
+            }
         }
         if fds[1].revents & libc::POLLIN != 0 {
             let mut buf = [0u8; 64];
@@ -1028,6 +1092,15 @@ pub fn run(dir: PathBuf) {
 }
 
 // ------------------------------------------------------------- shared bits
+
+/// A pipe (read end, write end), closed when dropped.
+fn pipe() -> Option<(OwnedFd, OwnedFd)> {
+    let mut fds = [0; 2];
+    if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
+        return None;
+    }
+    unsafe { Some((OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1]))) }
+}
 
 /// tiny-skia's premultiplied RGBA → premultiplied BGRA (X11 / wl_shm ARGB8888),
 /// with the widget opacity applied.

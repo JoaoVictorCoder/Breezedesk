@@ -7,6 +7,7 @@ mod audio;
 mod config;
 mod desk;
 mod expr;
+mod input;
 mod locale;
 mod lhm;
 mod log;
@@ -18,6 +19,7 @@ mod probe;
 mod render;
 mod script;
 mod snap;
+mod store;
 mod sysfont;
 #[cfg(windows)]
 mod tray;
@@ -144,7 +146,9 @@ pub fn install_examples(dir: &Path) -> usize {
 
 /// `breezedesk --preview [folder]` renders each widget to a PNG (works on any OS).
 fn preview(dir: &Path) {
-    let (cfgs, errors) = config::load_dir(dir);
+    let (mut cfgs, errors) = config::load_dir(dir);
+    // Previews neither show nor change what the widgets saved.
+    cfgs.iter_mut().for_each(|c| c.data_name = None);
     for e in errors {
         eprintln!("error: {e}");
     }

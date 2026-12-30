@@ -500,6 +500,8 @@ dependencies = [
  "windows-sys 0.59.0",
  "winresource",
  "x11rb",
+ "xkbcommon-dl",
+ "xkeysym",
  "zbus",
  "zip",
 ]
