@@ -1,0 +1,230 @@
+# Quick notes: click a line and type. What you write is remembered. Each line is a
+# text field with `save = true`; there is no script.
+name = "notes"
+x = 60
+y = 460
+width = 260
+height = 268
+update_ms = 60000       # typing redraws it right away
+
+[variables]
+title = "Notes"
+hint = "Click and type..."
+ink = "#3B3320"
+
+[background]
+color = "#FCE99AF2"
+radius = 6
+border = "#00000018"
+
+[[element]]
+type = "rect"
+x = 0
+y = 0
+w = 260
+h = 34
+radius = 6
+color = "#F6D860"
+
+[[element]]
+type = "rect"
+x = 0
+y = 20
+w = 260
+h = 14
+color = "#F6D860"
+
+[[element]]
+type = "text"
+x = 14
+y = 8
+size = 14
+bold = true
+color = "ink"
+text = "{title}"
+
+[[element]]
+type = "input"
+x = 8
+y = 40
+w = 244
+h = 26
+variable = "line1"
+placeholder = "{hint}"
+placeholder_color = "#3B332080"
+size = 14
+color = "ink"
+background = "#FFFFFF00"
+radius = 5
+focus_color = "#B8860B"
+max_length = 120
+save = true
+
+[[element]]
+type = "rect"
+x = 14
+y = 66
+w = 232
+h = 1
+color = "#3B332022"
+
+[[element]]
+type = "input"
+x = 8
+y = 67
+w = 244
+h = 26
+variable = "line2"
+size = 14
+color = "ink"
+background = "#FFFFFF00"
+radius = 5
+focus_color = "#B8860B"
+max_length = 120
+save = true
+
+[[element]]
+type = "rect"
+x = 14
+y = 93
+w = 232
+h = 1
+color = "#3B332022"
+
+[[element]]
+type = "input"
+x = 8
+y = 94
+w = 244
+h = 26
+variable = "line3"
+size = 14
+color = "ink"
+background = "#FFFFFF00"
+radius = 5
+focus_color = "#B8860B"
+max_length = 120
+save = true
+
+[[element]]
+type = "rect"
+x = 14
+y = 120
+w = 232
+h = 1
+color = "#3B332022"
+
+[[element]]
+type = "input"
+x = 8
+y = 121
+w = 244
+h = 26
+variable = "line4"
+size = 14
+color = "ink"
+background = "#FFFFFF00"
+radius = 5
+focus_color = "#B8860B"
+max_length = 120
+save = true
+
+[[element]]
+type = "rect"
+x = 14
+y = 147
+w = 232
+h = 1
+color = "#3B332022"
+
+[[element]]
+type = "input"
+x = 8
+y = 148
+w = 244
+h = 26
+variable = "line5"
+size = 14
+color = "ink"
+background = "#FFFFFF00"
+radius = 5
+focus_color = "#B8860B"
+max_length = 120
+save = true
+
+[[element]]
+type = "rect"
+x = 14
+y = 174
+w = 232
+h = 1
+color = "#3B332022"
+
+[[element]]
+type = "input"
+x = 8
+y = 175
+w = 244
+h = 26
+variable = "line6"
+size = 14
+color = "ink"
+background = "#FFFFFF00"
+radius = 5
+focus_color = "#B8860B"
+max_length = 120
+save = true
+
+[[element]]
+type = "rect"
+x = 14
+y = 201
+w = 232
+h = 1
+color = "#3B332022"
+
+[[element]]
+type = "input"
+x = 8
+y = 202
+w = 244
+h = 26
+variable = "line7"
+size = 14
+color = "ink"
+background = "#FFFFFF00"
+radius = 5
+focus_color = "#B8860B"
+max_length = 120
+save = true
+
+[[element]]
+type = "rect"
+x = 14
+y = 228
+w = 232
+h = 1
+color = "#3B332022"
+
+[[element]]
+type = "input"
+x = 8
+y = 229
+w = 244
+h = 26
+variable = "line8"
+size = 14
+color = "ink"
+background = "#FFFFFF00"
+radius = 5
+focus_color = "#B8860B"
+max_length = 120
+save = true
+
+[[element]]
+type = "rect"
+x = 14
+y = 255
+w = 232
+h = 1
+color = "#3B332022"

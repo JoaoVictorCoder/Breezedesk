@@ -1,0 +1,214 @@
+# The time in other cities. Click "Edit" and type up to 5 cities separated by
+# commas; world-clock.lua knows about 80. For any other place write its distance
+# from UTC: Kathmandu=+5:45. Yellow = day there, blue = night.
+name = "world-clock"
+x = 100
+y = 100
+width = 280
+height = 232
+update_ms = 1000
+script = "world-clock.lua"
+
+[variables]
+cities = "Sao Paulo, New York, London, Tokyo, Sydney"
+hours = 24              # 24 or 12
+editing = 0
+# Texts
+title = "World clock"
+edit = "Edit"
+done = "Done"
+help = "Up to 5 cities, separated by commas"
+tomorrow = "Tomorrow"
+yesterday = "Yesterday"
+
+[background]
+color = "#0E0F14B0"
+radius = 16
+border = "#FFFFFF22"
+
+[[element]]
+type = "text"
+x = 16
+y = 12
+size = 14
+color = "#FFFFFFAA"
+text = "{title}"
+
+# Edit / Done
+[[element]]
+type = "rect"
+x = 222
+y = 8
+w = 48
+h = 26
+radius = 7
+color = "#FFFFFF00"
+hover_color = "#FFFFFF1C"
+on_click = "!set:editing = !editing"
+
+[[element]]
+type = "text"
+x = 246
+y = 13
+size = 12
+align = "center"
+color = "editing ? '#5AC8FA' : '#FFFFFF80'"
+text = "{editing ? done : edit}"
+
+[[element]]
+type = "text"
+x = 16
+y = 46
+size = 15
+text = "{trunc(rows.0.city, 18)}"
+visible = "!editing"
+
+[[element]]
+type = "text"
+x = 16
+y = 64
+size = 11
+color = "#FFFFFF80"
+text = "{rows.0.day == 0 ? '' : rows.0.day > 0 ? tomorrow + '  ' : yesterday + '  '}{rows.0.diff}"
+visible = "!editing && rows.0.time"
+
+[[element]]
+type = "text"
+x = 264
+y = 46
+size = 24
+align = "right"
+color = "rows.0.light ? '#FFE08A' : '#A9B8FF'"
+text = "{rows.0.time}"
+visible = "!editing"
+
+[[element]]
+type = "text"
+x = 16
+y = 82
+size = 15
+text = "{trunc(rows.1.city, 18)}"
+visible = "!editing"
+
+[[element]]
+type = "text"
+x = 16
+y = 100
+size = 11
+color = "#FFFFFF80"
+text = "{rows.1.day == 0 ? '' : rows.1.day > 0 ? tomorrow + '  ' : yesterday + '  '}{rows.1.diff}"
+visible = "!editing && rows.1.time"
+
+[[element]]
+type = "text"
+x = 264
+y = 82
+size = 24
+align = "right"
+color = "rows.1.light ? '#FFE08A' : '#A9B8FF'"
+text = "{rows.1.time}"
+visible = "!editing"
+
+[[element]]
+type = "text"
+x = 16
+y = 118
+size = 15
+text = "{trunc(rows.2.city, 18)}"
+visible = "!editing"
+
+[[element]]
+type = "text"
+x = 16
+y = 136
+size = 11
+color = "#FFFFFF80"
+text = "{rows.2.day == 0 ? '' : rows.2.day > 0 ? tomorrow + '  ' : yesterday + '  '}{rows.2.diff}"
+visible = "!editing && rows.2.time"
+
+[[element]]
+type = "text"
+x = 264
+y = 118
+size = 24
+align = "right"
+color = "rows.2.light ? '#FFE08A' : '#A9B8FF'"
+text = "{rows.2.time}"
+visible = "!editing"
+
+[[element]]
+type = "text"
+x = 16
+y = 154
+size = 15
+text = "{trunc(rows.3.city, 18)}"
+visible = "!editing"
+
+[[element]]
+type = "text"
+x = 16
+y = 172
+size = 11
+color = "#FFFFFF80"
+text = "{rows.3.day == 0 ? '' : rows.3.day > 0 ? tomorrow + '  ' : yesterday + '  '}{rows.3.diff}"
+visible = "!editing && rows.3.time"
+
+[[element]]
+type = "text"
+x = 264
+y = 154
+size = 24
+align = "right"
+color = "rows.3.light ? '#FFE08A' : '#A9B8FF'"
+text = "{rows.3.time}"
+visible = "!editing"
+
+[[element]]
+type = "text"
+x = 16
+y = 190
+size = 15
+text = "{trunc(rows.4.city, 18)}"
+visible = "!editing"
+
+[[element]]
+type = "text"
+x = 16
+y = 208
+size = 11
+color = "#FFFFFF80"
+text = "{rows.4.day == 0 ? '' : rows.4.day > 0 ? tomorrow + '  ' : yesterday + '  '}{rows.4.diff}"
+visible = "!editing && rows.4.time"
+
+[[element]]
+type = "text"
+x = 264
+y = 190
+size = 24
+align = "right"
+color = "rows.4.light ? '#FFE08A' : '#A9B8FF'"
+text = "{rows.4.time}"
+visible = "!editing"
+
+[[element]]
+type = "input"
+x = 14
+y = 46
+w = 252
+h = 34
+radius = 8
+variable = "cities"
+max_length = 200
+save = true
+on_submit = "!set:editing = 0"
+visible = "editing"
+
+[[element]]
+type = "text"
+x = 16
+y = 90
+size = 12
+wrap = 248
+color = "#FFFFFF80"
+text = "{help}"
+visible = "editing"

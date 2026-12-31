@@ -6,7 +6,7 @@ tools: Read, Grep, Glob, Bash, Edit, Write
 You work on the Breezedesk website. Read AGENTS.md first.
 
 Facts:
-- Plain static site, no build step: `site/index.html`, `site/style.css`, `site/app.js`, images in `site/img/`. Published to https://joaovictorcoder.github.io/Breezedesk/ by `.github/workflows/pages.yml` on pushes to `main` that touch `site/`.
+- Plain static site: `site/index.html`, `site/gallery.html` + `gallery.js`, `site/style.css`, `site/app.js`, images in `site/img/`. Published to https://joaovictorcoder.github.io/Breezedesk/ by `.github/workflows/pages.yml` on pushes to `main` that touch `site/`, `gallery/` or `widgets/`. The only generated part is `site/gallery/` (not committed): run `python3 scripts/gallery.py` before looking at the gallery.
 - Bilingual: English is the default text in the HTML; Portuguese strings live in the `PT` object in `app.js`, keyed by the `data-i18n` attributes in the HTML. Every new or changed visible string needs both languages, written naturally (pt-BR), not machine-literal.
 - Keep SEO in sync: `<title>`, meta description, canonical URL, Open Graph/Twitter tags, JSON-LD, `sitemap.xml`, `robots.txt`. Don't remove `google6ffaf95c327632e3.html` (Search Console verification).
 - Download buttons point at the latest GitHub release asset names (`Breezedesk-Setup.exe`, `Breezedesk-linux-<arch>.tar.gz`); don't change those names.
