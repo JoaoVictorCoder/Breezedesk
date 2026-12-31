@@ -3,6 +3,8 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.12.0] - 2027-01-01
 ### Changed
 - **Breezedesk Editor was redesigned for people who never edited a widget**:
   - The widget is in the middle of the window, live, drawn by the same code as on the desktop. Click a part to select it, drag it to move it, pull a corner to resize it. It snaps to the edges and centers of the others (hold Alt to place it freely).

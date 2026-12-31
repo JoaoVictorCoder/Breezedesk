@@ -476,7 +476,7 @@ dependencies = [
 
 [[package]]
 name = "breezedesk"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "breezedesk-engine",
  "ksni",
@@ -499,7 +499,7 @@ dependencies = [
 
 [[package]]
 name = "breezedesk-editor"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "breezedesk-engine",
  "eframe",
@@ -514,7 +514,7 @@ dependencies = [
 
 [[package]]
 name = "breezedesk-engine"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "ab_glyph",
  "chrono",

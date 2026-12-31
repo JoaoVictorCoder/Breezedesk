@@ -5,7 +5,7 @@
 # (icon, version) are not linked into the editor too.
 [package]
 name = "breezedesk-engine"
-version = "0.11.0"
+version = "0.12.0"
 edition = "2021"
 description = "Breezedesk's widget runtime and renderer"
 license = "MIT"
