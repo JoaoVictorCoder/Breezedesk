@@ -124,7 +124,6 @@ impl ksni::Tray for Icon {
             check("Lock positions", s.locked, true, || Cmd::Lock),
             MenuItem::Separator,
             item("Edit widgets...", || Cmd::Editor),
-            item("Get more widgets...", || Cmd::Gallery),
             item("Reload widgets", || Cmd::Reload),
             item("Open widgets folder", || Cmd::OpenFolder),
             item("Install example widgets", || Cmd::Examples),

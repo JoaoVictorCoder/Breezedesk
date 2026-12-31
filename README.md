@@ -78,7 +78,7 @@ Breezedesk picks Wayland when the compositor supports layer-shell and X11 otherw
 ```bash
 breezedesk --toggle                # show/hide all widgets
 breezedesk --toggle-widget clock   # one widget
-breezedesk --reload --lock --editor --gallery --folder --check-update --status --quit
+breezedesk --reload --lock --editor --folder --check-update --status --quit
 ```
 Right-clicking a widget with no right-click action opens the editor, which also has the tray menu's switches (show/hide, lock, start on login, updates, quit).
 
@@ -92,7 +92,7 @@ Installed copies check GitHub for a new release 20 seconds after starting and th
 
 ## Usage
 - **Tray icon:** left click shows/hides all widgets; right click opens the menu.
-- **Menu** (tray icon or right click on a widget): *Show/Hide widgets*, *Widgets* (show/hide each one), *Lock positions*, *Edit widgets...*, *Get more widgets...* (the gallery), *Reload widgets*, *Open widgets folder*, *Install example widgets*, *Open log*, *Start with Windows*, *Check for updates*, *Automatic updates* and *Exit*.
+- **Menu** (tray icon or right click on a widget): *Show/Hide widgets*, *Widgets* (show/hide each one), *Lock positions*, *Edit widgets...*, *Reload widgets*, *Open widgets folder*, *Install example widgets*, *Open log*, *Start with Windows*, *Check for updates*, *Automatic updates* and *Exit*.
 - **Drag:** drag any part of a widget that is not clickable. It snaps to screen edges and other widgets (hold **Shift** to place it freely). Positions and hidden widgets are saved in `widgets\breezedesk.state`.
 - **Edit visually:** *Edit widgets...* opens Breezedesk Editor (also in the Start menu). *New widget* starts from a template, *Add element* adds texts, bars, gauges, images..., and every setting has a clear name and a hint (in Portuguese or English). With *Auto-save* on, changes appear on the desktop while you edit, and Ctrl+Z undoes them. Advanced settings stay available under *Advanced*.
 - **Packages:** double-click a `.breeze` file (or a `.plume` file from before the rename) to install its widgets (you are asked first). In the editor, *Export as package...* creates one from a widget, with its script and images.

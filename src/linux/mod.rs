@@ -156,7 +156,6 @@ pub enum Cmd {
     Reload,
     OpenFolder,
     Editor,
-    Gallery,
     Examples,
     OpenLog,
     Autostart,
@@ -700,7 +699,6 @@ impl App {
             Cmd::Reload => self.load(),
             Cmd::OpenFolder => sys::open(&self.dir.to_string_lossy(), None),
             Cmd::Editor => open_editor(&self.dir),
-            Cmd::Gallery => sys::open(crate::package::GALLERY_URL, None),
             Cmd::Examples => {
                 let n = crate::install_examples(&self.dir);
                 let msg = if n == 0 { "All examples are already installed.".to_string() } else { format!("{n} example files added.") };

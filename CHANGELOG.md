@@ -3,12 +3,9 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
-
-## [0.11.0] - 2026-12-31
 ### Added
 - **Widget gallery** on the website: https://joaovictorcoder.github.io/Breezedesk/gallery.html. Download a widget and double-click it to install; anyone can send theirs (`gallery/README.md`).
 - Five new widgets in it: pomodoro, notes, countdown, world clock, currencies and crypto. They work with Breezedesk 0.10.0.
-- **Get more widgets...** in the tray menu and in the editor opens the gallery. On Linux, also `breezedesk --gallery`.
 
 ## [0.10.0] - 2026-12-30
 ### Added

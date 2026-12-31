@@ -53,7 +53,6 @@ const MENU_UPDATE: usize = 9;
 const MENU_AUTO_UPDATE: usize = 10;
 const MENU_LOCK: usize = 11;
 const MENU_EDITOR: usize = 12;
-const MENU_GALLERY: usize = 13;
 /// Menu ids for the "Widgets" submenu: MENU_WIDGET + widget index.
 const MENU_WIDGET: usize = 1000;
 const WM_DPICHANGED: u32 = 0x02E0;
@@ -945,7 +944,6 @@ fn show_menu(hwnd: HWND) {
             (MENU_LOCK, "Lock positions", MF_STRING | if locked { MF_CHECKED } else { MF_UNCHECKED }),
             (0, "", MF_SEPARATOR),
             (MENU_EDITOR, "Edit widgets...", MF_STRING),
-            (MENU_GALLERY, "Get more widgets...", MF_STRING),
             (MENU_RELOAD, "Reload widgets", MF_STRING),
             (MENU_EDIT, "Open widgets folder", MF_STRING),
             (MENU_EXAMPLES, "Install example widgets", MF_STRING),
@@ -988,7 +986,6 @@ fn show_menu(hwnd: HWND) {
                     open_editor(&dir);
                 }
             }
-            MENU_GALLERY => shell_open(crate::package::GALLERY_URL, None),
             MENU_TOGGLE => {
                 with_app(|a| a.set_hidden(!a.hidden));
             }
