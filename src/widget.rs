@@ -5,9 +5,12 @@ use crate::config::{Kind, WidgetConfig};
 use crate::expr::{Env, Template, Value};
 use crate::metrics::Metrics;
 use crate::script::{self, Script};
+use crate::store::Store;
 use crate::web::{self, Web};
 use serde_json::Value as Json;
 use std::collections::{HashMap, VecDeque};
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
 /// A variable: a plain value, or structured data (Lua table) reachable with dotted paths.
@@ -31,6 +34,12 @@ pub struct ElState {
     pub anim_from: f32,
     pub anim_to: f32,
     pub anim_start: Option<std::time::Instant>,
+    /// How many device pixels the bar/ring end moves from 0 to 100% (set when drawn).
+    pub anim_px: f32,
+    /// Input fields: x of each caret position (widget coordinates), and how far
+    /// a long text is scrolled (device pixels). Set when drawn.
+    pub stops: Vec<f32>,
+    pub scroll: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,6 +64,11 @@ pub struct Widget {
     pub mouse_over: bool,
     /// Actions requested by the script, to be run by the host.
     pub pending_actions: Vec<String>,
+    /// Values remembered between runs (shared with the script).
+    pub store: Rc<RefCell<Store>>,
+    /// The input field being typed in, and the caret in it (characters).
+    pub focus: Option<usize>,
+    pub caret: usize,
 }
 
 /// Expression environment for one widget.
@@ -79,6 +93,20 @@ pub fn json_to_value(j: &Json) -> Value {
         Json::String(s) => Value::Str(s.clone()),
         other => Value::Str(other.to_string()),
     }
+}
+
+pub fn value_to_json(v: &Value) -> Json {
+    match v {
+        Value::Null => Json::Null,
+        Value::Num(n, _) if n.fract() == 0.0 && n.abs() < 9e15 => Json::from(*n as i64),
+        Value::Num(n, _) => Json::from(*n),
+        Value::Str(s) => Json::from(s.as_str()),
+    }
+}
+
+/// Saved values as variables: lists and tables stay reachable with dotted paths.
+fn json_to_var(j: &Json) -> Var {
+    if j.is_array() || j.is_object() { Var::J(j.clone()) } else { Var::V(json_to_value(j)) }
 }
 
 impl Env for Ctx<'_> {
@@ -170,7 +198,10 @@ impl Widget {
             bg.color.names(&mut |n| m.mark(n));
         }
 
-        let script = cfg.script.as_ref().and_then(|p| match Script::load(&cfg.resolve(p), &cfg.name) {
+        let store = cfg.data_name.as_ref().map_or_else(Store::default, |n| Store::open(&cfg.dir, n));
+        let overrides = store.iter().map(|(k, v)| (k.clone(), json_to_var(v))).collect();
+        let store = Rc::new(RefCell::new(store));
+        let script = cfg.script.as_ref().and_then(|p| match Script::load(&cfg.resolve(p), &cfg.name, store.clone()) {
             Ok(s) => Some(s),
             Err(e) => {
                 errors.push(format!("{}: script: {e}", cfg.name));
@@ -183,13 +214,16 @@ impl Widget {
             cfg,
             states,
             vars: HashMap::new(),
-            overrides: HashMap::new(),
+            overrides,
             defs,
             script,
             script_ready: false,
             hovered: None,
             mouse_over: false,
             pending_actions: Vec::new(),
+            store,
+            focus: None,
+            caret: 0,
         };
         (w, errors)
     }
@@ -333,17 +367,24 @@ impl Widget {
         list.0.iter().map(|t| t.render(&ctx)).collect()
     }
 
-    /// `!set:name=expression`
-    pub fn set_var(&mut self, name: &str, src: &str, m: &Metrics, web: &Web) -> Result<(), String> {
+    /// `!set:name=expression`, or `!save:` to remember it between runs too.
+    pub fn set_var(&mut self, name: &str, src: &str, save: bool, m: &Metrics, web: &Web) -> Result<(), String> {
         let v = crate::expr::parse(src)?.eval(&self.ctx(m, web));
+        let kept = if save { self.store.borrow_mut().set(name, value_to_json(&v)) } else { Ok(()) };
         self.overrides.insert(name.to_string(), Var::V(v));
-        Ok(())
+        kept
     }
 
-    /// `!lua:function`
+    /// `!lua:function` or `!lua:function(expression, ...)`
     pub fn call_lua(&mut self, f: &str, m: &Metrics, web: &Web) -> Result<(), String> {
         let script = self.script.as_ref().ok_or("this widget has no script")?;
-        script.call(f, &[], &self.ctx(m, web))?;
+        let ctx = self.ctx(m, web);
+        let (name, args) = match crate::expr::parse(f) {
+            Ok(crate::expr::Ast::Call(name, args)) => (name, args.iter().map(|a| a.eval(&ctx)).collect()),
+            Err(e) if f.contains('(') => return Err(e),
+            _ => (f.to_string(), Vec::new()),
+        };
+        script.call(&name, &args, &ctx)?;
         self.drain_script();
         Ok(())
     }
@@ -392,9 +433,79 @@ mod tests {
         drop(ctx);
         let acts = w.actions(0, Mouse::Left, &m, &web);
         assert_eq!(acts, ["!set:base=base+1"]);
-        w.set_var("base", "base+1", &m, &web).unwrap();
+        w.set_var("base", "base+1", false, &m, &web).unwrap();
         w.update(&m, &web);
         assert_eq!(w.ctx(&m, &web).var("double").unwrap().to_string(), "22");
+    }
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    fn widget(src: &str) -> Widget {
+        Widget::new(toml::from_str(&format!("name = 'w'\nwidth = 100\nheight = 100\n{src}")).unwrap(), &Metrics::new()).0
+    }
+
+    #[test]
+    fn json_and_values() {
+        let j = serde_json::json!({"a": [true, null, 1.25, "x"]});
+        let v: Vec<Value> = j["a"].as_array().unwrap().iter().map(json_to_value).collect();
+        assert_eq!(v, [Value::bool(true), Value::Null, Value::Num(1.25, 2), Value::Str("x".into())]);
+        assert_eq!(json_to_value(&j["a"]).to_string(), r#"[true,null,1.25,"x"]"#);
+        assert_eq!(value_to_json(&Value::Num(3.0, 1)).to_string(), "3");
+        assert_eq!(value_to_json(&Value::Num(0.5, 1)).to_string(), "0.5");
+        assert_eq!(value_to_json(&Value::Num(f64::NAN, 0)), Json::Null); // JSON has no NaN
+    }
+
+    #[test]
+    fn web_data_by_path() {
+        let mut w = widget("[variables]\ncity = 'Rio'\n[[web]]\nname = 'api'\nurl = 'https://x.example/?q={city}'\ninterval = 1");
+        let (m, web) = (Metrics::new(), Web::default());
+        let get = |w: &Widget, web: &Web, s: &str| crate::expr::parse(s).unwrap().eval(&w.ctx(&m, web)).to_string();
+        assert_eq!(get(&w, &web, "web_ready('api') + '|' + api.now.temp + '|' + api"), "0||");
+        web.put("w/api", serde_json::json!({"now": {"temp": 21.5}, "days": [{"t": "mon"}, {"t": "tue"}]}));
+        assert_eq!(get(&w, &web, "web_ready('api') + ' ' + api.now.temp + ' ' + api.days.1.t"), "1 21.5 tue");
+        assert_eq!(get(&w, &web, "get('api.days.' + (2 - 2) + '.t')"), "mon");
+        let jobs = w.web_jobs(&m, &web);
+        assert_eq!((jobs[0].key.as_str(), jobs[0].url.as_str()), ("w/api", "https://x.example/?q=Rio"));
+        assert_eq!(jobs[0].interval, Duration::from_secs(10)); // servers are not hammered
+    }
+
+    #[test]
+    fn graphs_keep_only_what_fits() {
+        let mut w = widget("[[element]]\ntype = 'graph'\nx = 0\ny = 0\nw = 30\nh = 10\nstep = 10\nvalue = 'n'");
+        let (m, web) = (Metrics::new(), Web::default());
+        for i in 0..20 {
+            w.overrides.insert("n".into(), Var::V(Value::int(i as f64)));
+            w.update(&m, &web);
+        }
+        assert_eq!(w.states[0].history, [15.0, 16.0, 17.0, 18.0, 19.0]);
+    }
+
+    #[test]
+    fn mistakes_do_not_stop_the_widget() {
+        let cfg = toml::from_str("name = 'w'\nwidth = 1\nheight = 1\nscript = 'missing.lua'\n[variables]\nbad = '{1 +}'\ngood = 2").unwrap();
+        let (m, web) = (Metrics::new(), Web::default());
+        let (mut w, errors) = Widget::new(cfg, &m);
+        assert_eq!(errors.len(), 2, "{errors:?}");
+        w.update(&m, &web);
+        assert_eq!(w.ctx(&m, &web).var("good"), Some(Value::int(2.0)));
+        assert_eq!(w.ctx(&m, &web).var("bad"), Some(Value::Null));
+        assert!(w.set_var("x", "1 +", false, &m, &web).is_err());
+        assert!(w.call_lua("f", &m, &web).is_err());
+        assert_eq!(w.ctx(&m, &web).call("lua", &[Value::Str("f".into())]), Some(Value::Null));
+        assert!(w.actions(9, Mouse::Left, &m, &web).is_empty());
+    }
+
+    #[test]
+    fn each_mouse_event_has_its_actions() {
+        let w = widget("[[element]]\ntype = 'rect'\nx = 0\ny = 0\nw = 9\nh = 9\ncolor = '#FFFFFF'\non_click = ['a', 'b{1 + 1}']\non_right_click = 'r'\non_middle_click = 'm'\non_scroll_up = 'u'\non_scroll_down = 'd'");
+        let (m, web) = (Metrics::new(), Web::default());
+        let got = [Mouse::Left, Mouse::Right, Mouse::Middle, Mouse::ScrollUp, Mouse::ScrollDown].map(|e| w.actions(0, e, &m, &web).join(","));
+        assert_eq!(got, ["a,b2", "r", "m", "u", "d"]);
+        assert!(w.has_hover_effects());
+        assert_eq!(w.element_at(1.0, 1.0), None); // not drawn yet
     }
 }
 
@@ -435,5 +546,59 @@ mod drag_tests {
         assert_eq!(w.clickable_at(50.0, 50.0), None); // drag works over the scroll area
         assert_eq!(w.element_at(50.0, 50.0), Some(0)); // ...and scrolling still reaches it
         assert_eq!(w.clickable_at(10.0, 10.0), Some(1)); // the button still clicks
+    }
+}
+
+#[cfg(test)]
+mod storage_tests {
+    use super::*;
+
+    #[test]
+    fn saved_values_come_back_as_variables() {
+        let dir = std::env::temp_dir().join(format!("breezedesk-saved-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("s.lua"),
+            r#"
+            local list = breezedesk.load("list", {}) -- works before update() too
+            function add(text, n)
+              list[#list + 1] = { text = text, n = n }
+              breezedesk.save("list", list)
+            end
+            function clear() list = {}; breezedesk.save("list", list) end
+            "#,
+        )
+        .unwrap();
+        std::fs::write(dir.join("w.toml"), "name = \"w\"\nwidth = 1\nheight = 1\nscript = \"s.lua\"\n[variables]\ncount = 1\n").unwrap();
+        let (m, web) = (Metrics::new(), Web::default());
+        let open = || {
+            let (mut cfgs, errors) = crate::config::load_dir(&dir);
+            assert!(errors.is_empty(), "{errors:?}");
+            let (mut w, errors) = Widget::new(cfgs.remove(0), &m);
+            assert!(errors.is_empty(), "{errors:?}");
+            w.update(&m, &web);
+            w
+        };
+        let get = |w: &Widget, n: &str| w.ctx(&m, &web).var(n).unwrap_or(Value::Null).to_string();
+        let mut w = open();
+        assert_eq!((get(&w, "count"), get(&w, "list.0.text")), ("1".into(), "".into()));
+        w.set_var("count", "count + 1", true, &m, &web).unwrap();
+        w.set_var("other", "5", false, &m, &web).unwrap();
+        w.call_lua("add('pão (1)', count * 2)", &m, &web).unwrap();
+        w.call_lua("add('b')", &m, &web).unwrap();
+        assert_eq!(get(&w, "list.0.text"), "pão (1)"); // readable right away
+        assert!(w.call_lua("add('b'", &m, &web).is_err());
+        drop(w);
+        let mut w = open();
+        assert_eq!((get(&w, "count"), get(&w, "other")), ("2".into(), "".into()));
+        assert_eq!((get(&w, "list.0.n"), get(&w, "list.1.text")), ("4".into(), "b".into()));
+        w.call_lua("clear", &m, &web).unwrap();
+        drop(w);
+        let mut w = open();
+        w.call_lua("add('c', 1)", &m, &web).unwrap(); // an empty list stays a list
+        assert_eq!(get(&w, "list.0.text"), "c");
+        drop(w);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

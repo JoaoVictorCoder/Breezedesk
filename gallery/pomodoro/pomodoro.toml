@@ -1,0 +1,141 @@
+# Pomodoro timer: 25 minutes of focus, 5 of break, and a longer break after 4
+# rounds. Click the ring to start or pause. When a period ends the widget flashes
+# (it makes no sound). The timer survives a restart.
+name = "pomodoro"
+x = 700
+y = 420
+width = 220
+height = 262
+update_ms = 1000
+script = "pomodoro.lua"
+
+[variables]
+focus_min = 25
+break_min = 5
+long_break_min = 15
+rounds = 4              # focus periods before the long break
+focus_color = "#FF6B5E"
+break_color = "#4CD39B"
+# Texts
+focus = "Focus"
+break = "Break"
+long_break = "Long break"
+start = "Start"
+pause = "Pause"
+resume = "Resume"
+skip = "Skip"
+reset = "Reset"
+
+[background]
+color = "flash ? '#3A2A20F0' : '#0E0F14B0'"
+radius = 16
+border = "alert ? accent : '#FFFFFF22'"
+
+# The ring empties as time passes
+[[element]]
+type = "ring"
+x = 110
+y = 110
+radius = 84
+thickness = 8
+value = "percent"
+color = "accent"
+background = "#FFFFFF1C"
+round_caps = true
+
+[[element]]
+type = "text"
+x = 110
+y = 66
+size = 14
+align = "center"
+color = "accent"
+text = "{mode == 'focus' ? focus : mode == 'short' ? break : long_break}"
+
+[[element]]
+type = "text"
+x = 110
+y = 84
+size = 42
+align = "center"
+text = "{clock}"
+
+# Rounds done
+[[element]]
+type = "text"
+x = 110
+y = 140
+size = 13
+align = "center"
+color = "#FFFFFF80"
+text = "{done} / {rounds}"
+
+# Click anywhere on the ring
+[[element]]
+type = "rect"
+x = 22
+y = 22
+w = 176
+h = 176
+radius = 88
+color = "#FFFFFF00"
+on_click = "!lua:start_pause"
+
+[[element]]
+type = "rect"
+x = 12
+y = 218
+w = 64
+h = 30
+radius = 8
+color = "#FFFFFF10"
+hover_color = "#FFFFFF26"
+on_click = "!lua:reset"
+
+[[element]]
+type = "text"
+x = 44
+y = 224
+size = 13
+align = "center"
+color = "#FFFFFFAA"
+text = "{reset}"
+
+[[element]]
+type = "rect"
+x = 80
+y = 218
+w = 60
+h = 30
+radius = 8
+color = "#FFFFFF1C"
+hover_color = "#FFFFFF36"
+on_click = "!lua:start_pause"
+
+[[element]]
+type = "text"
+x = 110
+y = 224
+size = 13
+align = "center"
+text = "{running ? pause : paused ? resume : start}"
+
+[[element]]
+type = "rect"
+x = 144
+y = 218
+w = 64
+h = 30
+radius = 8
+color = "#FFFFFF10"
+hover_color = "#FFFFFF26"
+on_click = "!lua:skip"
+
+[[element]]
+type = "text"
+x = 176
+y = 224
+size = 13
+align = "center"
+color = "#FFFFFFAA"
+text = "{skip}"

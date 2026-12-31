@@ -2,6 +2,75 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+## [0.12.0] - 2027-01-01
+### Changed
+- **Breezedesk Editor was redesigned for people who never edited a widget**:
+  - The widget is in the middle of the window, live, drawn by the same code as on the desktop. Click a part to select it, drag it to move it, pull a corner to resize it. It snaps to the edges and centers of the others (hold Alt to place it freely).
+  - The side shows only what matters for the selected part, with color swatches, sliders and names instead of code ("Time (14:30)"). Everything else is still there, under *More options*.
+  - *New widget* and *Add* show a picture of each choice.
+  - One-click background styles: dark, light, glass or none. Texts change color with them to stay readable.
+  - Arrow keys move the selected part (Shift: 10 pixels), Delete removes it, Ctrl+D duplicates it.
+  - Auto-save waits while something is incomplete, so the widget does not break on the desktop.
+
+## [0.11.0] - 2026-12-31
+### Added
+- **Widget gallery** on the website: https://joaovictorcoder.github.io/Breezedesk/gallery.html. Download a widget and double-click it to install; anyone can send theirs (`gallery/README.md`).
+- Five new widgets in it: pomodoro, notes, countdown, world clock, currencies and crypto. They work with Breezedesk 0.10.0.
+- **Get more widgets...** in the tray menu and in the editor opens the gallery. On Linux, also `breezedesk --gallery`.
+
+### Fixed
+- Breezedesk no longer closes when a widget uses `clamp()` with a limit that is not a number (such as `0 / 0`) or `pad()` with a huge width.
+- Linux: it no longer closes when a player gives a cover path with a `%` before an accented letter.
+- Linux: widgets made on Windows use the closest installed font for Segoe UI, Arial and Calibri, instead of always the general one.
+- Editor: adding a placeholder to a text field no longer breaks the widget (it wrote a number instead of text).
+
+## [0.10.0] - 2026-12-30
+### Added
+- **To-do list** (`todo.toml`, also in the editor's *New widget*): type a task and press Enter, click it when it is done. The list is remembered.
+- **Text fields**: the `input` element lets you type on the desktop (accents, paste with Ctrl+V). The text goes into a variable; `on_submit` runs actions on Enter and `save = true` remembers it.
+- **Saved values**: `!save:name=expression`, and `breezedesk.save(name, value)` / `breezedesk.load(name, default)` in Lua, keep values between runs (in `widgets/.data`, up to 1 MB per widget). Scripts still have no file access.
+- `!lua:function(...)` accepts arguments, e.g. `!lua:toggle(2)`.
+
+### Security
+- Widget packages cannot install files into hidden folders, such as the one with the saved values.
+
+## [0.9.1] - 2026-12-30
+### Fixed
+- **Breezedesk never runs twice.** Opening it again (Start menu, shortcut, `.breeze` package, start on login) no longer starts a second copy with duplicate widgets: the running one shows its widgets and a notification instead. Windows uses a named mutex and Linux a lock file (`flock`) next to the control socket; both are released by the system when Breezedesk exits or crashes, so a crash never blocks the next start. The editor can still be opened more than once.
+- Starting Breezedesk a second time no longer empties the running copy's `breezedesk.log`.
+
+## [0.9.0] - 2026-12-09
+### Added
+- **Linux version**, for KDE Plasma, GNOME, Hyprland, COSMIC and other desktops (`Breezedesk-linux-x86_64.tar.gz` / `-aarch64`, installed with `install.sh`, no root needed).
+  - Wayland compositors with layer-shell (KDE, Hyprland, Sway, COSMIC...) get layer surfaces on the desktop layer; GNOME and X11 sessions get ARGB X11 windows. Fractional scaling, KWin blur, click-through, dragging with snap, hover cursor.
+  - Tray icon (StatusNotifierItem), single instance and commands: `breezedesk --toggle`, `--toggle-widget NAME`, `--reload`, `--quit`...
+  - Data: CPU, RAM, disks, network, battery, AMD/NVIDIA GPUs, `hwmon` temperatures, now playing (MPRIS) with media controls, audio visualizer (PipeWire/PulseAudio).
+  - Start on login, notifications, automatic updates.
+  - Breezedesk Editor runs on Linux too, with a control bar (show/hide, lock, start on login, updates).
+- `os` variable (`'windows'` or `'linux'`).
+- `--help`, `--version`.
+
+### Changed
+- **Breezedesk Editor is much easier to use**, without losing anything for advanced users:
+  - Settings have clear names and hints (hover a name), in **Portuguese or English** (from the system language, changeable under *More options*), grouped into *Content*, *Position and size*, *Appearance*, *Clicks and hover* and *Advanced*.
+  - Every setting of an element is shown with Breezedesk's default value, so there is no "Add setting" list to search; *×* puts a setting back to its default.
+  - The right control for each value: opacity in %, update interval in seconds, lists of data ("CPU usage", "RAM usage"...), common click actions ("Open a website", "Music: next"...), *Browse...* for images, fonts and scripts, and *Insert data* for texts (time, date, CPU, music...).
+  - **Undo / Redo** (Ctrl+Z / Ctrl+Y, also buttons), including creating and deleting widgets. Deleted widgets are kept in a `.deleted` folder.
+  - **New widget** opens a gallery of templates (clock, PC usage, CPU gauge, music, calendar, note, blank).
+  - **Add element** shows cards with a description of each element; new elements look good right away, go below the others, and the widget grows to fit them.
+  - A short introduction on first start, a friendly page when there are no widgets yet, *Duplicate* for widgets and elements.
+  - Advanced users: settings the editor does not know are still shown under *Advanced*, expressions still work in every field, *Show technical names* shows the `.toml` names, and *Open in a text editor* stays.
+- Much lower CPU use at rest: a widget is only drawn again when something it shows changed (each frame remembers the values it read; when they are all the same, the frame is skipped). Animation frames that would move a bar or ring by less than half a pixel are skipped too, and a frame is compared with the last one using a faster hash. With the example widgets, idle CPU went from about 4.5% to about 1% of one core.
+- Text is drawn with `ab_glyph`: fonts are read on demand, so memory use is much lower with several fonts.
+- Fonts named in widgets are looked up among the installed system fonts (bold/italic faces too); Windows fonts fall back to similar free ones on Linux.
+- Top processes no longer count threads as processes.
+
+## [0.8.0] - 2026-12-07
+### Changed
+- Releases are no longer made on every push to `main`: a release is published only when a version tag (`vX.Y.Z`) is pushed, or when the Release workflow is run by hand. Fewer, longer-lived builds can build up reputation with Windows SmartScreen and antivirus programs.
+
 ## [0.7.0] - 2026-11-18
 ### Changed
 - **Plume is now called Breezedesk** (another project already used the name Plume).

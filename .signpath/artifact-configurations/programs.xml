@@ -1,12 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SignPath artifact configuration "programs": the two executables built by
-     the release workflow (GitHub artifact breezedesk-exe-unsigned). -->
+     the release workflow (GitHub artifact breezedesk-exe-unsigned).
+     SignPath refuses a file with another name or version. -->
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
   <zip-file>
-    <pe-file path="breezedesk.exe">
+    <pe-file path="breezedesk.exe" product-name="Breezedesk" product-version="${version}">
       <authenticode-sign />
     </pe-file>
-    <pe-file path="breezedesk-editor.exe">
+    <pe-file path="breezedesk-editor.exe" product-name="Breezedesk" product-version="${version}">
       <authenticode-sign />
     </pe-file>
   </zip-file>

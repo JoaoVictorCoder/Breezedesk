@@ -1,4 +1,4 @@
-// Breezedesk website: translations (EN/PT), live demo widgets, playground.
+// Breezedesk website: translations (EN/PT, for every page), live demo widgets, playground.
 (() => {
   "use strict";
 
@@ -6,13 +6,17 @@
   const PT = {
     "nav.why": "Por que o Breezedesk",
     "nav.widgets": "Widgets",
+    "nav.gallery": "Galeria",
     "nav.try": "Experimente",
     "nav.faq": "Dúvidas",
     "cta.short": "Baixar",
     "cta.download": "Baixar para Windows",
     "cta.why": "Por que o Breezedesk",
-    "hero.pill": "Grátis e open source · Windows 10 e 11",
-    "hero.h1a": "Widgets para a área de trabalho do Windows",
+    "cta.linux": "Também para Linux: KDE Plasma, GNOME, Hyprland, COSMIC",
+    "cta.windows": "Também para Windows 10 e 11",
+    "cta.downloadLinux": "Baixar para Linux",
+    "hero.pill": "Grátis e open source · Windows 10/11 e Linux",
+    "hero.h1a": "Widgets para a área de trabalho do Windows e do Linux",
     "hero.h1b": "que seus jogos nem percebem",
     "hero.lead": "Relógio, uso do sistema, música, clima e notícias na sua área de trabalho. Cada widget é desenhado em menos de meio milissegundo e depois dorme até o próximo segundo.",
     "trust.admin": "Não pede administrador",
@@ -27,8 +31,8 @@
     "why.light.1": "Programa nativo feito em Rust: sem navegador embutido, sem .NET",
     "why.light.2": "Sensores que você não mostra nunca são lidos",
     "why.light.3": "Widgets escondidos e telas que não mudaram não custam nada",
-    "why.pretty.t": "Dez widgets prontos para usar",
-    "why.pretty.p": "Dez widgets caprichados já vêm junto. Ligue pelo ícone da bandeja e pronto.",
+    "why.pretty.t": "Onze widgets prontos para usar",
+    "why.pretty.p": "Onze widgets caprichados já vêm junto, e a <a href=\"gallery.html\">galeria</a> tem mais. Ligue e desligue pelo ícone da bandeja.",
     "why.pretty.1": "Fundos de vidro (acrílico) e desfoque, animações suaves",
     "why.pretty.2": "Nítido em telas 4K e com escala de 125%/150%",
     "why.pretty.3": "Datas no seu idioma, automaticamente",
@@ -50,6 +54,8 @@
     "show.music.p": "Veja o que está tocando no Spotify, no navegador ou em qualquer player, com a capa do álbum, botões e um visualizador que dança com o som.",
     "show.info.t": "Clima, notícias e seu calendário",
     "show.info.p": "O clima da sua cidade ao vivo, manchetes de qualquer site de notícias e um calendário no seu idioma. Clique numa manchete para ler.",
+    "show.todo.t": "Tarefas, notas e pomodoro",
+    "show.todo.p": "Digite direto na área de trabalho: sua lista e suas notas continuam lá amanhã. Esses e outros widgets estão na <a href=\"gallery.html\">galeria</a>, prontos para baixar.",
     "show.editor.t": "Um editor visual com prévia ao vivo",
     "show.editor.p": "Ligue e desligue widgets, escolha cores, arraste números. Com o salvamento automático, cada mudança aparece na hora na sua área de trabalho.",
     "try.kicker": "Experimente aqui mesmo",
@@ -81,7 +87,9 @@
     "faq.5.q": "Posso usar skins do Rainmeter?",
     "faq.5.a": "Não diretamente: o Breezedesk tem o próprio formato, mais simples. A maioria das skins é rápida de refazer com o editor ou um arquivo de texto curto.",
     "faq.6.q": "Como desinstalo?",
-    "faq.6.a": "Configurações do Windows → Aplicativos → Aplicativos instalados → Breezedesk → Desinstalar. Ele pergunta antes de apagar seus widgets.",
+    "faq.6.a": "Configurações do Windows → Aplicativos → Aplicativos instalados → Breezedesk → Desinstalar. Ele pergunta antes de apagar seus widgets. No Linux: <code>sh ~/.local/share/breezedesk/install.sh --uninstall</code>.",
+    "faq.7.q": "Funciona no Linux?",
+    "faq.7.a": "Sim: KDE Plasma, GNOME, Hyprland, COSMIC, Sway e outros, no Wayland ou X11. Baixe <code>Breezedesk-linux-x86_64.tar.gz</code>, extraia e rode <code>sh breezedesk/install.sh</code>. Não precisa de root. No GNOME, o ícone da bandeja precisa da extensão AppIndicator; o editor tem os mesmos controles.",
     "final.title": "Dê um respiro para a sua área de trabalho",
     "final.sub": "Grátis e open source, pronto em um minuto",
     "final.portable": "Versão portátil e notas da versão",
@@ -92,8 +100,31 @@
     "footer.changes": "Novidades",
     "footer.docs": "Guia de widgets",
     "footer.signing": "Política de assinatura de código",
+    "gal.title": "Galeria de widgets",
+    "gal.sub": "Baixe um widget e dê dois cliques no arquivo: o Breezedesk pergunta antes de instalar. Depois você muda o que quiser no editor.",
+    "gal.all": "Todos",
+    "gal.productivity": "Produtividade",
+    "gal.time": "Hora e datas",
+    "gal.info": "Notícias e cotações",
+    "gal.system": "Sistema",
+    "gal.media": "Música",
+    "gal.error": "A galeria não carregou. Tente de novo ou veja os widgets no GitHub.",
+    "gal.own.t": "Fez um widget? Compartilhe",
+    "gal.own.p": "Mande o seu com um pull request no GitHub. O <a href=\"https://github.com/JoaoVictorCoder/Breezedesk/tree/main/gallery#readme\">guia</a> (em inglês) mostra os passos: uma pasta com o widget, uma imagem e uma descrição curta.",
     "version": "Versão",
   };
+
+  // ------------------------------------------------------------ download
+  // Linux visitors get the Linux archive as the main button (before the
+  // English texts are captured below, so both languages follow).
+  const ua = navigator.userAgent;
+  if (/Linux/.test(ua) && !/Android/.test(ua)) {
+    const rel = "https://github.com/JoaoVictorCoder/Breezedesk/releases/latest/download/";
+    const arch = /aarch64|arm64/i.test(ua) ? "aarch64" : "x86_64";
+    document.querySelectorAll("a.dl").forEach((a) => { a.href = `${rel}Breezedesk-linux-${arch}.tar.gz`; });
+    document.querySelectorAll(".dl-label").forEach((n) => { n.dataset.i18n = "cta.downloadLinux"; n.textContent = "Download for Linux"; });
+    document.querySelectorAll("a.dl-other").forEach((a) => { a.href = `${rel}Breezedesk-Setup.exe`; a.dataset.i18n = "cta.windows"; a.textContent = "Also for Windows 10 and 11"; });
+  }
 
   const nodes = Array.from(document.querySelectorAll("[data-i18n]"));
   const EN = {};
@@ -108,6 +139,7 @@
     document.documentElement.lang = lang === "pt" ? "pt-BR" : "en";
     document.querySelectorAll(".lang button").forEach((b) => b.classList.toggle("on", b.dataset.lang === lang));
     try { localStorage.setItem("breezedesk-lang", lang); } catch (e) { /* storage unavailable */ }
+    document.dispatchEvent(new CustomEvent("breezedesk:lang", { detail: lang })); // gallery.js
     showVersion();
     tick();
     renderPlayground();

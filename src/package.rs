@@ -9,6 +9,8 @@ use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 pub const EXT: &str = "breeze";
+/// Where people find more packages (the app's menu and the editor open it).
+pub const GALLERY_URL: &str = "https://joaovictorcoder.github.io/Breezedesk/gallery.html";
 /// Packages made before the project was renamed (Plume) still install.
 pub const OLD_EXT: &str = "plume";
 
@@ -29,9 +31,10 @@ fn allowed(p: &Path) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| ALLOWED.contains(&e.to_lowercase().as_str()))
 }
 
-/// A path that stays inside the widgets folder (no "..", no drive, no root).
+/// A path that stays inside the widgets folder (no "..", no drive, no root),
+/// and not in a hidden folder (`.data` has what the user's widgets saved).
 fn safe_relative(p: &Path) -> bool {
-    p.components().all(|c| matches!(c, Component::Normal(_))) && p.components().next().is_some()
+    p.components().all(|c| matches!(c, Component::Normal(n) if !n.to_string_lossy().starts_with('.'))) && p.components().next().is_some()
 }
 
 impl Package {
@@ -208,5 +211,53 @@ mod tests {
         assert!(bad("a.breeze", "../evil.toml").is_err());
         assert!(bad("b.breeze", "virus.exe").is_err());
         assert!(bad("c.breeze", "/etc/x.toml").is_err());
+        assert!(bad("d.breeze", ".data/todo.json").is_err()); // the user's saved data
+    }
+
+    #[test]
+    fn names_and_types() {
+        for (p, ok) in [("a.breeze", true), ("A.BREEZE", true), ("old.plume", true), ("a.zip", false), ("breeze", false)] {
+            assert_eq!(is_package(Path::new(p)), ok, "{p}");
+        }
+        assert!(allowed(Path::new("a.PNG")) && !allowed(Path::new("a.sh")) && !allowed(Path::new("Makefile")));
+        for (p, ok) in [("a/b.toml", true), ("", false), ("../a.toml", false), ("/a.toml", false), ("a/../../b.toml", false), (".git/x.txt", false)] {
+            assert_eq!(safe_relative(Path::new(p)), ok, "{p:?}");
+        }
+    }
+
+    #[test]
+    fn bad_packages() {
+        let d = tmp("bad");
+        let zip = |name: &str, files: &[(&str, &str)]| {
+            let p = d.join(name);
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&p).unwrap());
+            for (f, body) in files {
+                z.start_file(*f, zip::write::SimpleFileOptions::default()).unwrap();
+                z.write_all(body.as_bytes()).unwrap();
+            }
+            z.finish().unwrap();
+            Package::open(&p)
+        };
+        let err = |r: Result<Package, String>| r.err().unwrap_or_default();
+        assert!(err(zip("none.breeze", &[("a.lua", ""), ("sub/w.toml", "")])).contains("no widget"));
+        let many: Vec<String> = (0..=MAX_FILES).map(|i| format!("{i}.toml")).collect();
+        let many: Vec<(&str, &str)> = many.iter().map(|n| (n.as_str(), "")).collect();
+        assert!(err(zip("many.breeze", &many)).contains("too large"));
+        std::fs::write(d.join("x.breeze"), "not a zip").unwrap();
+        assert!(err(Package::open(&d.join("x.breeze"))).contains("not a valid"));
+        assert!(Package::open(&d.join("missing.breeze")).is_err());
+        // A widget without a readable name is listed by its file.
+        let p = zip("noname.breeze", &[("w.toml", "width = 1"), ("broken.toml", "= =")]).unwrap();
+        assert_eq!(p.widgets(), ["w.toml", "broken.toml"]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn references_stay_in_the_folder() {
+        let d = tmp("refs");
+        std::fs::write(d.join("a.png"), "x").unwrap();
+        std::fs::write(d.join("w.toml"), "script = 'missing.lua'\n[[element]]\npath = 'a.png'\n[[element]]\npath = '{icon}.png'\n[[element]]\npath = '../a.png'\n[[element]]\ntext = 'a.png'").unwrap();
+        assert_eq!(references(&d, Path::new("w.toml")), [PathBuf::from("a.png")]);
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }

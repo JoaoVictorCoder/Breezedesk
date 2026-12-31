@@ -2,3 +2,5 @@ target/
 positions.state
 *.zip
 dist/
+widgets/.data/
+site/gallery/

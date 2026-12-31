@@ -1,0 +1,202 @@
+# Exchange rates and crypto prices, in the currency you choose. No account or key:
+# currencies come from frankfurter.dev (European Central Bank, once per working
+# day) and crypto from CoinGecko (every 10 minutes).
+name = "currency"
+x = 1060
+y = 700
+width = 300
+height = 236
+update_ms = 5000
+script = "currency.lua"
+
+[variables]
+currency = "BRL"            # prices are shown in this currency
+currencies = "USD, EUR, GBP" # codes like USD, EUR, JPY, CAD
+coins = "bitcoin, ethereum" # names as in the address of the coin's page on CoinGecko
+title = "Prices in {upper(currency)}"
+loading = "Loading..."      # up to 5 currencies and coins in total
+
+[[web]]
+name = "fx"
+url = "https://api.frankfurter.dev/v1/{lua('since')}..?base=USD&symbols={lua('symbols')}"
+interval = 3600
+format = "json"
+
+[[web]]
+name = "crypto"
+url = "https://api.coingecko.com/api/v3/simple/price?ids={lua('coin_ids')}&vs_currencies={lower(currency)}&include_24hr_change=true"
+interval = 600
+format = "json"
+
+[background]
+color = "#0E0F14B0"
+radius = 16
+border = "#FFFFFF22"
+
+[[element]]
+type = "text"
+x = 16
+y = 12
+size = 14
+color = "#FFFFFFAA"
+text = "{title}"
+
+[[element]]
+type = "text"
+x = 16
+y = 44
+size = 15
+color = "#FFFFFF80"
+text = "{loading}"
+visible = "!web_ready('fx') && !web_ready('crypto')"
+
+# Row 1: name, price, change
+[[element]]
+type = "text"
+x = 16
+y = 44
+size = 15
+bold = true
+text = "{rows.0.name}"
+
+[[element]]
+type = "text"
+x = 204
+y = 44
+size = 15
+align = "right"
+text = "{rows.0.price}"
+
+[[element]]
+type = "text"
+x = 284
+y = 45
+size = 13
+align = "right"
+color = "rows.0.up ? '#4CD39B' : '#FF6B5E'"
+text = "{rows.0.change}"
+
+# Row 2: name, price, change
+[[element]]
+type = "text"
+x = 16
+y = 76
+size = 15
+bold = true
+text = "{rows.1.name}"
+
+[[element]]
+type = "text"
+x = 204
+y = 76
+size = 15
+align = "right"
+text = "{rows.1.price}"
+
+[[element]]
+type = "text"
+x = 284
+y = 77
+size = 13
+align = "right"
+color = "rows.1.up ? '#4CD39B' : '#FF6B5E'"
+text = "{rows.1.change}"
+
+# Row 3: name, price, change
+[[element]]
+type = "text"
+x = 16
+y = 108
+size = 15
+bold = true
+text = "{rows.2.name}"
+
+[[element]]
+type = "text"
+x = 204
+y = 108
+size = 15
+align = "right"
+text = "{rows.2.price}"
+
+[[element]]
+type = "text"
+x = 284
+y = 109
+size = 13
+align = "right"
+color = "rows.2.up ? '#4CD39B' : '#FF6B5E'"
+text = "{rows.2.change}"
+
+# Row 4: name, price, change
+[[element]]
+type = "text"
+x = 16
+y = 140
+size = 15
+bold = true
+text = "{rows.3.name}"
+
+[[element]]
+type = "text"
+x = 204
+y = 140
+size = 15
+align = "right"
+text = "{rows.3.price}"
+
+[[element]]
+type = "text"
+x = 284
+y = 141
+size = 13
+align = "right"
+color = "rows.3.up ? '#4CD39B' : '#FF6B5E'"
+text = "{rows.3.change}"
+
+# Row 5: name, price, change
+[[element]]
+type = "text"
+x = 16
+y = 172
+size = 15
+bold = true
+text = "{rows.4.name}"
+
+[[element]]
+type = "text"
+x = 204
+y = 172
+size = 15
+align = "right"
+text = "{rows.4.price}"
+
+[[element]]
+type = "text"
+x = 284
+y = 173
+size = 13
+align = "right"
+color = "rows.4.up ? '#4CD39B' : '#FF6B5E'"
+text = "{rows.4.change}"
+
+[[element]]
+type = "text"
+x = 16
+y = 210
+size = 11
+color = "#FFFFFF66"
+hover_color = "#FFFFFFCC"
+text = "Frankfurter (ECB)"
+on_click = "https://frankfurter.dev/"
+
+[[element]]
+type = "text"
+x = 284
+y = 210
+size = 11
+align = "right"
+color = "#FFFFFF66"
+hover_color = "#FFFFFFCC"
+text = "CoinGecko"
+on_click = "https://www.coingecko.com/"

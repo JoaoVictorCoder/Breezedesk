@@ -101,4 +101,19 @@ mod tests {
         }
         assert_eq!(snap(r(1000, 520), WORK, &[other], 12, 4), (1000, 520));
     }
+
+    #[test]
+    fn screens_that_do_not_start_at_zero() {
+        let left = Rect { x: -1920, y: 100, w: 1920, h: 1000 };
+        assert_eq!(snap(r(-1915, 105), left, &[], 12, 4), (-1920, 100));
+        assert_eq!(snap(r(-205, 995), left, &[], 12, 4), (-200, 1000));
+    }
+
+    #[test]
+    fn the_nearest_edge_wins() {
+        let other = Rect { x: 8, y: 300, w: 200, h: 100 };
+        // 5 px from the screen edge, 3 px from the neighbour's left edge.
+        assert_eq!(snap(r(5, 410), WORK, &[other], 12, 4), (8, 404));
+        assert_eq!(snap(r(5, 410), WORK, &[other], 0, 4), (5, 410)); // snapping off
+    }
 }

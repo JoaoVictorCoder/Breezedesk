@@ -120,6 +120,12 @@ pub struct Metrics {
     wants: Cell<u32>,
 }
 
+impl Default for Metrics {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Metrics {
     pub fn new() -> Self {
         Metrics {
@@ -177,6 +183,7 @@ impl Metrics {
         let now = chrono::Local::now();
         use chrono::{Datelike, Timelike};
         match name {
+            "os" => Some(Value::Str(std::env::consts::OS.to_string())),
             "cpu" => num(self.snap.cpu as f64, 0),
             "ram" => num(self.ram_percent() as f64, 0),
             "ram_used" => num(self.snap.ram_used as f64 / GB, 1),
@@ -323,6 +330,9 @@ impl Metrics {
     fn find_disk(&self, drive: &str) -> Option<(u64, u64)> {
         let want = drive.trim_end_matches(['\\', '/']).to_lowercase();
         let want = if want.len() == 1 { format!("{want}:") } else { want };
+        // Widgets written for Windows ask for C:, the system drive: that is "/" here.
+        #[cfg(not(windows))]
+        let want = if want == "c:" { String::new() } else { want };
         self.snap
             .disks
             .iter()
@@ -364,6 +374,10 @@ fn sampler(shared: Arc<Shared>) {
             // Same program in several processes (browsers...) counts once.
             let mut by_name: std::collections::HashMap<String, (f32, u64)> = std::collections::HashMap::new();
             for p in sys.processes().values() {
+                // Linux lists threads too; they repeat their process's numbers.
+                if p.thread_kind().is_some() {
+                    continue;
+                }
                 let name = p.name().to_string_lossy().trim_end_matches(".exe").to_string();
                 if name.is_empty() || name == "System Idle Process" || name == "Idle" {
                     continue;
@@ -439,7 +453,7 @@ fn lhm_temp(sensors: &[(String, String, f32)], kind: &str) -> Option<f32> {
     let temps = sensors.iter().filter(|(_, id, _)| id.contains("/temperature/"));
     let of_kind: Vec<&(String, String, f32)> = temps.filter(|(_, id, _)| id.split('/').nth(1).is_some_and(|d| d.contains(kind))).collect();
     // Prefer the package / core sensor, otherwise the hottest one.
-    let preferred = ["cpu package", "core (tctl/tdie)", "core average", "gpu core", "gpu hot spot"];
+    let preferred = ["cpu package", "core (tctl/tdie)", "core average", "gpu core", "gpu hot spot", "package id 0", "tctl", "edge"];
     preferred
         .iter()
         .find_map(|p| of_kind.iter().find(|(n, _, _)| n.to_lowercase() == *p).map(|(_, _, v)| *v))
@@ -490,5 +504,118 @@ mod tests {
         assert_eq!(m.wants.get() & cat::CPU, cat::CPU);
         assert!(matches!(m.call("time", &[Value::Str("%Y".into())]), Some(Value::Str(s)) if s.len() == 4));
         assert!(matches!(m.call("time", &[Value::Str("%Q%".into())]), Some(Value::Str(_))));
+    }
+
+    fn with(f: impl FnOnce(&mut Snapshot)) -> Metrics {
+        let mut m = Metrics::new();
+        f(&mut m.snap);
+        m
+    }
+
+    fn show(m: &Metrics, expr: &str) -> String {
+        struct E<'a>(&'a Metrics);
+        impl crate::expr::Env for E<'_> {
+            fn var(&self, n: &str) -> Option<Value> {
+                self.0.var(n)
+            }
+            fn call(&self, n: &str, a: &[Value]) -> Option<Value> {
+                self.0.call(n, a)
+            }
+        }
+        crate::expr::parse(expr).unwrap().eval(&E(m)).to_string()
+    }
+
+    #[test]
+    fn categories() {
+        for (names, c) in [
+            ("cpu cpu_core cpu_cores", cat::CPU),
+            ("ram ram_free", cat::MEM),
+            ("net_down net_up_bytes", cat::NET),
+            ("disk disk_free", cat::DISK),
+            ("cpu_temp", cat::TEMP),
+            ("gpu gpu_mem", cat::GPU),
+            ("gpu_temp", cat::GPU_TEMP),
+            ("battery battery_time has_battery", cat::BATTERY),
+            ("media_title", cat::MEDIA),
+            ("audio_level", cat::AUDIO),
+            ("top_name topmem_mem", cat::PROC),
+            ("hour uptime time round accent", 0),
+        ] {
+            names.split(' ').for_each(|n| assert_eq!(category(n), c, "{n}"));
+        }
+        let m = Metrics::new();
+        m.mark("cpu");
+        m.mark("disk");
+        assert_eq!(m.wants.get(), cat::CPU | cat::DISK);
+        m.reset_wants();
+        assert_eq!(m.wants.get(), 0);
+    }
+
+    #[test]
+    fn memory_and_disks() {
+        let gb = GB as u64;
+        let m = with(|s| {
+            (s.ram_used, s.ram_total) = (4 * gb, 16 * gb);
+            let root = if cfg!(windows) { "c:" } else { "" };
+            s.disks = vec![(root.into(), 100 * gb, 25 * gb), ("d:".into(), 10 * gb, 10 * gb), ("/home".into(), 200 * gb, 50 * gb)];
+        });
+        assert_eq!(show(&m, "ram + ' ' + ram_used + ' ' + ram_free + ' ' + ram_total"), "25 4.0 12.0 16.0");
+        // The system drive, also when a widget written on Windows asks for C:.
+        for d in ["disk", "disk('')", "disk('C')", "disk('c:')", "disk('C:\\\\')"] {
+            assert_eq!(show(&m, d), "75", "{d}");
+        }
+        assert_eq!(show(&m, "disk('D')"), "0");
+        assert_eq!(show(&m, "disk_free('/home/') + ' ' + disk_used('/home') + ' ' + disk_total('/home')"), "50.0 150.0 200.0");
+        assert_eq!(show(&m, "default(disk('Z:'), 'none')"), "none");
+    }
+
+    #[test]
+    fn missing_hardware_is_null() {
+        let m = Metrics::new();
+        for v in ["gpu", "gpu_mem", "gpu_mem_used", "gpu_temp", "cpu_temp", "battery", "cpu_core(0)", "top_name(0)", "sensor('x')", "ping('')"] {
+            assert_eq!(show(&m, &format!("is_null({v})")), "1", "{v}");
+        }
+        assert_eq!(show(&m, "has_battery + battery_time + media_status"), "0stopped");
+    }
+
+    #[test]
+    fn battery_gpu_and_processes() {
+        let m = with(|s| {
+            s.battery = Some(Battery { percent: 80.0, charging: true, plugged: true, seconds_left: Some(5_460) });
+            (s.gpu, s.gpu_mem_used, s.gpu_mem_total) = (Some(33.4), Some(GB as u64), Some(4 * GB as u64));
+            s.cores = vec![10.0, 90.0];
+            s.top_cpu = vec![("app".into(), 12.34, 3 * 1024 * 1024)];
+            s.top_mem = vec![("big".into(), 1.0, 900 * 1024 * 1024)];
+        });
+        assert_eq!(show(&m, "battery + '% ' + battery_charging + battery_plugged + has_battery + ' ' + battery_time"), "80% 111 1h 31m");
+        assert_eq!(show(&m, "gpu + ' ' + gpu_mem + ' ' + gpu_mem_used"), "33 25 1.0");
+        assert_eq!(show(&m, "cpu_cores + ' ' + cpu_core(1) + default(cpu_core(2), '-')"), "2 90-");
+        assert_eq!(show(&m, "top_name(0) + ' ' + top_cpu(0) + ' ' + top_mem(0)"), "app 12.3 3");
+        assert_eq!(show(&m, "topmem_name(0) + ' ' + topmem_mem(0)"), "big 900");
+    }
+
+    #[test]
+    fn temperatures_prefer_the_package_sensor() {
+        let s = |n: &str, id: &str, v: f32| (n.to_string(), id.to_string(), v);
+        let list = vec![
+            s("Core #1", "/intelcpu/0/temperature/0", 70.0),
+            s("CPU Package", "/intelcpu/0/temperature/8", 60.0),
+            s("CPU Package", "/intelcpu/0/power/0", 35.0),
+            s("Hot", "/gpu-amdgpu/0/temperature/2", 55.0),
+            s("Warm", "/gpu-amdgpu/0/temperature/3", 50.0),
+        ];
+        assert_eq!(lhm_temp(&list, "cpu"), Some(60.0));
+        assert_eq!(lhm_temp(&list, "gpu"), Some(55.0)); // no known name: the hottest
+        assert_eq!(lhm_temp(&list[2..3], "cpu"), None);
+        let m = with(|sn| (sn.sensors, sn.cpu_temp) = (list, Some(20.0)));
+        assert_eq!(show(&m, "cpu_temp + ' ' + gpu_temp"), "60 55");
+        assert_eq!(show(&m, "sensor('cpu package') + ' ' + sensor('/INTELCPU/0/power/0')"), "60 35");
+    }
+
+    #[test]
+    fn media_values() {
+        let m = Metrics::new();
+        assert_eq!(show(&m, "media_progress + media_cover + media_title"), "0");
+        assert!(m.var("media_nope").is_none());
     }
 }

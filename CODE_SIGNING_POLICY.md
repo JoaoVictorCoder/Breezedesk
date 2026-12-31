@@ -24,5 +24,5 @@ This program will not transfer any information to other networked systems unless
 
 Breezedesk has no telemetry. It only connects to:
 
-- GitHub (`api.github.com`, `github.com`), to check for and download updates
-- the services that your widgets are set to show, for example Open-Meteo for the weather, the news feeds you add, and the addresses a ping widget measures
+- GitHub (`api.github.com`, `github.com`), to check for and download updates. Automatic updates can be turned off in the tray menu.
+- the services that your widgets are set to show. The weather widget uses [Open-Meteo](https://open-meteo.com/en/terms), the news widget the feeds you choose, the currency widget from the gallery [Frankfurter](https://frankfurter.dev) and [CoinGecko](https://www.coingecko.com/en/privacy), and a ping widget the address it measures. Remove or disable a widget to stop its connections.

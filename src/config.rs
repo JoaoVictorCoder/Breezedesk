@@ -367,6 +367,42 @@ pub enum Kind {
         #[serde(default = "zero")]
         offset: Expr,
     },
+    /// One-line text field. What is typed goes into the variable `variable`.
+    Input {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        variable: String,
+        /// Shown while the field is empty.
+        #[serde(default)]
+        placeholder: Text,
+        #[serde(default = "default_size")]
+        size: f32,
+        #[serde(default = "white")]
+        color: ColorSpec,
+        #[serde(default = "dim")]
+        placeholder_color: ColorSpec,
+        #[serde(default = "default_field")]
+        background: ColorSpec,
+        #[serde(default)]
+        radius: f32,
+        border: Option<ColorSpec>,
+        /// Border (and caret) while typing.
+        #[serde(default = "default_today")]
+        focus_color: ColorSpec,
+        #[serde(default = "one")]
+        border_width: f32,
+        /// Characters.
+        #[serde(default = "default_max_length")]
+        max_length: usize,
+        /// Remember the text between runs.
+        #[serde(default)]
+        save: bool,
+        /// Run when Enter is pressed.
+        #[serde(default)]
+        on_submit: Actions,
+    },
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -400,7 +436,7 @@ impl Element {
     /// Takes left/middle clicks: the widget can't be dragged from it.
     /// (Scrolling, right-click and hover work while dragging too.)
     pub fn clickable(&self) -> bool {
-        !(self.on_click.is_empty() && self.on_middle_click.is_empty())
+        !(self.on_click.is_empty() && self.on_middle_click.is_empty()) || matches!(self.kind, Kind::Input { .. })
     }
 
     pub fn interactive(&self) -> bool {
@@ -410,7 +446,7 @@ impl Element {
             && self.on_scroll_up.is_empty()
             && self.on_scroll_down.is_empty()
             && self.hover_color.is_none()
-            && !matches!(self.kind, Kind::Image { hover_path: Some(_), .. }))
+            && !matches!(self.kind, Kind::Image { hover_path: Some(_), .. } | Kind::Input { .. }))
     }
 
     /// Every variable/function the element uses.
@@ -472,6 +508,13 @@ impl Element {
                 }
                 e(offset, f);
             }
+            Kind::Input { placeholder, color, placeholder_color, background, border, focus_color, on_submit, .. } => {
+                placeholder.0.names(f);
+                for c in [color, placeholder_color, background, focus_color].into_iter().chain(border) {
+                    c.names(f);
+                }
+                on_submit.0.iter().for_each(|t| t.names(f));
+            }
         }
     }
 }
@@ -519,6 +562,11 @@ pub struct WidgetConfig {
     /// Folder of the .toml file (paths are relative to it).
     #[serde(skip)]
     pub dir: PathBuf,
+    /// Name of the .toml file without the extension: saved values are kept under
+    /// it (None = not kept, for previews and tests). Not the widget's `name`, so
+    /// renaming a widget does not lose them.
+    #[serde(skip)]
+    pub data_name: Option<String>,
 }
 
 impl WidgetConfig {
@@ -534,6 +582,8 @@ fn white() -> ColorSpec { ColorSpec::fixed(Rgba::WHITE) }
 fn dim() -> ColorSpec { ColorSpec::fixed(Rgba { r: 255, g: 255, b: 255, a: 110 }) }
 fn default_today() -> ColorSpec { ColorSpec::fixed(Rgba { r: 90, g: 200, b: 250, a: 255 }) }
 fn default_size() -> f32 { 14.0 }
+fn default_field() -> ColorSpec { ColorSpec::fixed(Rgba { r: 255, g: 255, b: 255, a: 20 }) }
+fn default_max_length() -> usize { 200 }
 fn default_update() -> u32 { 1000 }
 fn default_interval() -> u64 { 600 }
 fn default_bars() -> usize { 32 }
@@ -564,6 +614,7 @@ pub fn load_dir(dir: &Path) -> (Vec<WidgetConfig>, Vec<String>) {
         }) {
             Ok(mut w) if w.enabled => {
                 w.dir = dir.to_path_buf();
+                w.data_name = p.file_stem().map(|s| s.to_string_lossy().into_owned());
                 widgets.push(w);
             }
             Ok(_) => {}
@@ -586,6 +637,8 @@ pub const EXAMPLES: &[(&str, &[u8])] = &[
     ("launcher.toml", include_bytes!("../widgets/launcher.toml")),
     ("calendar.toml", include_bytes!("../widgets/calendar.toml")),
     ("processes.toml", include_bytes!("../widgets/processes.toml")),
+    ("todo.toml", include_bytes!("../widgets/todo.toml")),
+    ("todo.lua", include_bytes!("../widgets/todo.lua")),
     ("assets/breezedesk.png", include_bytes!("../widgets/assets/breezedesk.png")),
 ];
 
@@ -599,6 +652,41 @@ mod tests {
             let s = std::str::from_utf8(src).unwrap();
             toml::from_str::<WidgetConfig>(s).unwrap_or_else(|e| panic!("{name}: {e}"));
         }
+    }
+
+    /// Every widget of the website's gallery loads and its script runs.
+    #[test]
+    fn gallery_works() {
+        use crate::expr::Env;
+        let gallery = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/..")).join("gallery");
+        let (m, web) = (crate::metrics::Metrics::new(), crate::web::Web::default());
+        let mut seen = Vec::new();
+        for folder in std::fs::read_dir(&gallery).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_dir()) {
+            let (cfgs, errors) = load_dir(&folder);
+            assert!(errors.is_empty(), "{errors:?}");
+            for mut cfg in cfgs {
+                cfg.data_name = None;
+                let scripted = cfg.script.is_some();
+                let (mut w, errors) = crate::widget::Widget::new(cfg, &m);
+                assert!(errors.is_empty(), "{errors:?}");
+                w.update(&m, &web);
+                if scripted {
+                    w.call_lua("update", &m, &web).unwrap_or_else(|e| panic!("{}: {e}", folder.display()));
+                }
+                if w.cfg.name == "world-clock" {
+                    // Winter and summer, north and south; a minute before and after a change.
+                    let ok = "offset('São Paulo') == -3 && offset('New York', 1782864000) == -4 && offset('Sydney', 1782864000) == 10
+                        && offset('Sydney', 1767225600) == 11 && offset('London', 1774745940) == 0 && offset('London', 1774746060) == 1";
+                    for check in ok.split("&&") {
+                        let check = check.trim().replace("offset(", "lua('offset', ");
+                        w.set_var("ok", &check, false, &m, &web).unwrap();
+                        assert_eq!(w.ctx(&m, &web).var("ok").map(|v| v.to_string()).as_deref(), Some("1"), "{check}");
+                    }
+                }
+                seen.push(w.cfg.name.clone());
+            }
+        }
+        assert!(seen.len() >= 5, "{seen:?}");
     }
 
     #[test]
@@ -634,5 +722,106 @@ mod tests {
         assert!(el.interactive());
         assert_eq!(el.on_click.0.len(), 2);
         assert!(matches!(&el.kind, Kind::Bar { color: ColorSpec::Dynamic(_), .. }));
+    }
+
+    fn load(src: &str) -> Result<WidgetConfig, String> {
+        toml::from_str(&format!("name = 't'\nwidth = 10\nheight = 10\n{src}")).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn defaults() {
+        let w = load("[background]\n[[element]]\ntype = 'text'\nx = 0\ny = 0\ntext = 'a'").unwrap();
+        assert!(w.enabled && w.draggable && !w.click_through);
+        assert_eq!((w.update_ms, w.opacity, w.scale, w.z), (1000, 255, 1.0, ZOrder::Bottom));
+        assert_eq!(w.background.unwrap().blur, Blur::None);
+        let el = &w.elements[0];
+        assert!(!el.interactive() && !el.clickable() && el.animate == 0);
+        assert!(matches!(&el.kind, Kind::Text { size, align: Align::Left, bold: false, wrap: None, .. } if *size == 14.0));
+    }
+
+    #[test]
+    fn old_names_still_work() {
+        let el = |s: &str| load(&format!("[[element]]\nx = 0\ny = 0\n{s}")).unwrap().elements.remove(0).kind;
+        assert!(matches!(el("type = 'text'\ntext = 'a'\nmax_width = 50"), Kind::Text { wrap: Some(w), .. } if w == 50.0));
+        assert!(matches!(el("type = 'ring'\nradius = 5\nsource = 'cpu'"), Kind::Ring { value: Expr(Ast::Var(n)), .. } if n == "cpu"));
+        assert!(matches!(el("type = 'graph'\nw = 5\nh = 5\nsource = 'cpu'"), Kind::Graph { .. }));
+    }
+
+    #[test]
+    fn mistakes_are_reported() {
+        for s in [
+            "[[element]]\ntype = 'text'\nx = 0\ny = 0",
+            "[[element]]\ntype = 'nope'\nx = 0\ny = 0",
+            "[[element]]\ntype = 'text'\nx = 0\ny = 0\ntext = '{1 +}'",
+            "[[element]]\ntype = 'text'\nx = 0\ny = 0\ntext = 'a'\ncolor = '#12'",
+            "z = 'above'",
+        ] {
+            assert!(load(s).is_err(), "{s}");
+        }
+    }
+
+    #[test]
+    fn colors_that_change() {
+        struct E;
+        impl expr::Env for E {
+            fn var(&self, n: &str) -> Option<expr::Value> {
+                (n == "accent").then(|| expr::Value::Str("#FF0000".into()))
+            }
+            fn call(&self, _: &str, _: &[expr::Value]) -> Option<expr::Value> {
+                None
+            }
+        }
+        let c = |s: &str| {
+            let el = load(&format!("[[element]]\ntype = 'rect'\nx = 0\ny = 0\nw = 1\nh = 1\ncolor = \"{s}\"")).unwrap().elements.remove(0);
+            let Kind::Rect { color, .. } = el.kind else { unreachable!() };
+            color.resolve(&E)
+        };
+        let red = Rgba { r: 255, g: 0, b: 0, a: 255 };
+        assert_eq!([c("accent"), c("{accent}"), c("{accent}80")], [red, red, Rgba { a: 128, ..red }]);
+        assert_eq!(c("missing"), Rgba::WHITE); // still visible
+        assert!(Rgba::parse("#ÿÿÿ").is_none() && Rgba::parse("#GG0000").is_none() && Rgba::parse("").is_none());
+    }
+
+    #[test]
+    fn folders() {
+        let d = std::env::temp_dir().join(format!("breezedesk-cfg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        assert_eq!(load_dir(&d).1.len(), 1); // no such folder
+        std::fs::create_dir_all(&d).unwrap();
+        for (f, s) in [("b.toml", "name = 'b'\nwidth = 1\nheight = 1"), ("a.toml", "name = 'a'\nwidth = 1\nheight = 1"), ("off.toml", "name = 'off'\nwidth = 1\nheight = 1\nenabled = false"), ("bad.toml", "width = "), ("notes.txt", "x")] {
+            std::fs::write(d.join(f), s).unwrap();
+        }
+        let (ws, errors) = load_dir(&d);
+        assert_eq!(ws.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        assert!(errors.len() == 1 && errors[0].contains("bad.toml"), "{errors:?}");
+        assert_eq!(ws[0].data_name.as_deref(), Some("a"));
+        assert_eq!(ws[0].resolve("img/x.png"), d.join("img/x.png"));
+        assert_eq!(ws[0].resolve(&d.to_string_lossy()), d); // absolute paths stay
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// What an element reads is measured from the start, wherever it is used.
+    #[test]
+    fn names_used_by_every_element() {
+        let common = "x = 0\ny = 0\nvisible = 'v1'\nrotate = 'v2'\nhover_color = 'v3'\non_click = '{v4}'\n";
+        for (el, want) in [
+            ("type = 'text'\ntext = '{a}'\ncolor = 'b'", "a b"),
+            ("type = 'rect'\nw = 1\nh = 1\ncolor = 'a'\nborder = 'b'", "a b"),
+            ("type = 'bar'\nw = 1\nh = 1\nvalue = 'a'\nmin = 'b'\nmax = 'c'\ncolor = 'd'\nbackground = 'e'", "a b c d e"),
+            ("type = 'ring'\nradius = 1\nvalue = 'a'\nmin = 'b'\nmax = 'c'\ncolor = 'd'\nbackground = 'e'", "a b c d e"),
+            ("type = 'graph'\nw = 1\nh = 1\nvalue = 'a'\nmin = 'b'\nmax = 'c'\ncolor = 'd'\nfill = 'e'", "a b c d e"),
+            ("type = 'image'\npath = '{a}'\nhover_path = '{b}'", "a b"),
+            ("type = 'spectrum'\nw = 1\nh = 1\ncolor = 'a'", "a audio_level"),
+            ("type = 'calendar'\nw = 1\nh = 1\ncolor = 'a'\ndim_color = 'b'\ntoday_color = 'c'\ntoday_text = 'd'\noffset = 'e'", "a b c d e"),
+            ("type = 'input'\nw = 1\nh = 1\nvariable = 'x'\nplaceholder = '{a}'\ncolor = 'b'\nborder = 'c'\nfocus_color = 'd'\non_submit = '{e}'", "a b c d e"),
+        ] {
+            let mut names = std::collections::BTreeSet::new();
+            load(&format!("[[element]]\n{common}{el}")).unwrap().elements[0].names(&mut |n| {
+                names.insert(n.to_string());
+            });
+            for n in want.split(' ').chain(["v1", "v2", "v3", "v4"]) {
+                assert!(names.contains(n), "{el}: {n} not in {names:?}");
+            }
+        }
     }
 }

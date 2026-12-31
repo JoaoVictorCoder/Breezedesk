@@ -88,6 +88,12 @@ impl Web {
         json_path(s.data.get(key)?, path).cloned()
     }
 
+    /// Tests: data as if it had been downloaded.
+    #[cfg(test)]
+    pub fn put(&self, key: &str, v: Json) {
+        self.shared.lock().unwrap().data.insert(key.to_string(), v);
+    }
+
     pub fn has(&self, key: &str) -> bool {
         self.shared.lock().unwrap().data.contains_key(key)
     }
@@ -179,7 +185,7 @@ pub fn get(url: &str) -> Result<String, String> {
 #[cfg(not(windows))]
 pub fn get_bytes(url: &str) -> Result<Vec<u8>, String> {
     let out = std::process::Command::new("curl")
-        .args(["-sSL", "--max-time", "20", url])
+        .args(["-sSLf", "--max-time", "120", "-A", concat!("Breezedesk/", env!("CARGO_PKG_VERSION")), url])
         .output()
         .map_err(|e| e.to_string())?;
     if !out.status.success() {
@@ -314,5 +320,28 @@ mod tests {
         let v: Json = serde_json::json!({"a": {"b": [10, {"c": "x"}]}});
         assert_eq!(json_path(&v, &["a", "b", "1", "c"]), Some(&Json::String("x".into())));
         assert_eq!(json_path(&v, &["a", "z"]), None);
+    }
+
+    #[test]
+    fn formats() {
+        assert_eq!(parse("[1]", WebFormat::Json).unwrap()[0], 1);
+        assert!(parse("<html>", WebFormat::Json).is_err());
+        assert_eq!(parse("a\nb", WebFormat::Text).unwrap(), "a\nb");
+        assert!(parse("not xml", WebFormat::Rss).is_err());
+        let empty = parse("<rss><channel><title>T</title></channel></rss>", WebFormat::Rss).unwrap();
+        assert_eq!((&empty["title"], &empty["count"]), (&"T".into(), &0.into()));
+        assert_eq!(strip_html("<b>1 &lt; 2</b> &amp; 'x'"), "1 < 2 & 'x'");
+    }
+
+    #[test]
+    fn missing_paths() {
+        let web = Web::default();
+        web.put("w/a", serde_json::json!({"list": [1, 2], "n": 5}));
+        assert_eq!(web.lookup("w/a", &["list", "1"]), Some(2.into()));
+        for p in [&["list", "2"][..], &["list", "x"], &["list", "-1"], &["n", "deep"], &["no"]] {
+            assert_eq!(web.lookup("w/a", p), None, "{p:?}");
+        }
+        assert!(web.has("w/a") && !web.has("w/b"));
+        assert_eq!(web.lookup("w/b", &[]), None);
     }
 }

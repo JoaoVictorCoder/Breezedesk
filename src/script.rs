@@ -10,30 +10,35 @@
 //! The `breezedesk` table gives access to the host:
 //! `breezedesk.eval(expr)`, `breezedesk.get(name)`, `breezedesk.set(name, value)`,
 //! `breezedesk.run(action)`, `breezedesk.log(msg)` and `breezedesk.widget` (the widget name).
+//! `breezedesk.save(name, value)` and `breezedesk.load(name, default)` keep values
+//! between runs (see store.rs).
 //!
 //! Scripts are sandboxed: no `io`, no `require`, no file loading and only the
 //! harmless parts of `os` (time, date, clock).
 
 use crate::expr::{self, Env, Value};
+use crate::store::Store;
 use crate::widget::Var;
 use mlua::{Function, Lua, LuaOptions, LuaSerdeExt, StdLib, Table, Value as LV};
 use std::cell::{Cell, RefCell};
 use std::path::Path;
+use std::rc::Rc;
 
 pub struct Script {
     lua: Lua,
     depth: Cell<u32>,
-    /// Values given to `breezedesk.set` (applied by the widget after each call).
-    pub pending_vars: RefCell<Vec<(String, Var)>>,
+    /// Values given to `breezedesk.set`/`save` (applied by the widget after each call).
+    pub pending_vars: Rc<RefCell<Vec<(String, Var)>>>,
     /// Actions given to `breezedesk.run`.
     pub pending_actions: RefCell<Vec<String>>,
 }
 
 impl Script {
-    pub fn load(path: &Path, widget: &str) -> Result<Script, String> {
+    pub fn load(path: &Path, widget: &str, store: Rc<RefCell<Store>>) -> Result<Script, String> {
         let src = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let libs = StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::BIT | StdLib::OS | StdLib::JIT;
         let lua = Lua::new_with(libs, LuaOptions::default()).map_err(|e| e.to_string())?;
+        let pending_vars: Rc<RefCell<Vec<(String, Var)>>> = Rc::default();
         let setup = || -> mlua::Result<()> {
             let g = lua.globals();
             for name in ["dofile", "loadfile"] {
@@ -54,6 +59,27 @@ impl Script {
             let breezedesk = lua.create_table()?;
             breezedesk.set("log", log)?;
             breezedesk.set("widget", widget)?;
+            // Available from the start (unlike get/set/eval, they need no widget state).
+            let (st, vars) = (store.clone(), pending_vars.clone());
+            breezedesk.set(
+                "save",
+                lua.create_function(move |lua, (name, v): (String, LV)| {
+                    let json = match &v {
+                        LV::Nil => serde_json::Value::Null,
+                        v => lua.from_value(v.clone())?,
+                    };
+                    st.borrow_mut().set(&name, json).map_err(mlua::Error::runtime)?;
+                    vars.borrow_mut().push((name, from_lua(lua, v)));
+                    Ok(())
+                })?,
+            )?;
+            breezedesk.set(
+                "load",
+                lua.create_function(move |lua, (name, default): (String, LV)| match store.borrow().get(&name) {
+                    Some(v) => lua.to_value(v),
+                    None => Ok(default),
+                })?,
+            )?;
             g.set("breezedesk", breezedesk.clone())?;
             // Scripts written before the rename (Plume) keep working.
             g.set("plume", breezedesk)?;
@@ -64,7 +90,7 @@ impl Script {
         Ok(Script {
             lua,
             depth: Cell::new(0),
-            pending_vars: RefCell::default(),
+            pending_vars,
             pending_actions: RefCell::default(),
         })
     }
@@ -203,7 +229,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join(format!("{}.lua", src.len()));
         std::fs::write(&p, src).unwrap();
-        Script::load(&p, "test").unwrap()
+        Script::load(&p, "test", Rc::default()).unwrap()
     }
 
     #[test]
@@ -232,5 +258,26 @@ mod tests {
         assert_eq!(s.call("double", &[Value::Num(21.0, 0)], &env).unwrap().to_string(), "42");
         assert_eq!(s.call("sandbox", &[], &env).unwrap().to_string(), "nilnilnil");
         assert!(s.call("missing", &[], &env).is_err());
+    }
+
+    #[test]
+    fn natural_decimals() {
+        for (n, d) in [(1.0, 0), (1.5, 1), (1.25, 2), (0.123456, 2), (-3.5, 1), (f64::NAN, 0), (f64::INFINITY, 0)] {
+            assert_eq!(decimals(n), d, "{n}");
+        }
+    }
+
+    #[test]
+    fn broken_scripts_give_errors() {
+        let dir = std::env::temp_dir().join(format!("breezedesk-broken-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("b.lua");
+        std::fs::write(&p, "function update( end").unwrap();
+        assert!(Script::load(&p, "test", Rc::default()).is_err());
+        assert!(Script::load(&dir.join("missing.lua"), "test", Rc::default()).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+        let env = E(HashMap::new());
+        assert!(script("function update() error('oops') end").update(&env).is_err());
+        assert!(script("local x = 1").update(&env).unwrap().is_empty()); // update() is optional
     }
 }

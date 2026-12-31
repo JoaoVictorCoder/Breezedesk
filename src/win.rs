@@ -8,9 +8,11 @@
 use crate::actions::{self, Action, MediaKey};
 use crate::config::{self, Background, Blur, ZOrder};
 use crate::metrics::Metrics;
-use crate::render::{self, Fonts, Images};
+use crate::render::{Fonts, Images};
 use crate::tray::{self, Tray, WM_APP_TRAY};
 use crate::update;
+use crate::input::Key;
+use crate::desk::{load_state, save_state, snapshot, Canvas, SavedState};
 use crate::web::Web;
 use crate::widget::{Mouse, Widget};
 use std::cell::RefCell;
@@ -20,12 +22,13 @@ use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::time::SystemTime;
-use tiny_skia::Pixmap;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows_sys::Win32::Graphics::Gdi::*;
+use windows_sys::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
+use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
-use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+use windows_sys::Win32::System::Threading::{CreateMutexW, GetCurrentThreadId, WaitForSingleObject};
 use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
@@ -50,17 +53,19 @@ const MENU_UPDATE: usize = 9;
 const MENU_AUTO_UPDATE: usize = 10;
 const MENU_LOCK: usize = 11;
 const MENU_EDITOR: usize = 12;
+const MENU_GALLERY: usize = 13;
 /// Menu ids for the "Widgets" submenu: MENU_WIDGET + widget index.
 const MENU_WIDGET: usize = 1000;
 const WM_DPICHANGED: u32 = 0x02E0;
 /// Distance (logical pixels) at which a dragged widget snaps to an edge.
 const SNAP: i32 = 12;
-/// How often the cached base image of a widget with a visualizer is redrawn.
-const BASE_REFRESH_MS: u128 = 250;
 const WM_APP_UPDATE_FOUND: u32 = WM_APP + 4;
 const WM_APP_UPDATE_NONE: u32 = WM_APP + 5;
 const WM_APP_UPDATE_READY: u32 = WM_APP + 6;
 const WM_APP_UPDATE_FAILED: u32 = WM_APP + 7;
+/// Posted to the tray window by a second copy of breezedesk.exe: show the
+/// widgets and say we are already running (instead of starting twice).
+const WM_APP_ACTIVATE: u32 = WM_APP + 8;
 /// Hours between automatic update checks.
 const UPDATE_CHECK_HOURS: u64 = 6;
 
@@ -123,15 +128,10 @@ struct WinWidget {
     hwnd: HWND,
     /// Logical → device pixels (monitor DPI × widget `scale`).
     scale: f32,
-    pixmap: Pixmap,
+    /// Frame buffer (+ cached base image, last frame hash, animation state).
+    canvas: Canvas,
     surface: Surface,
     shown: bool,
-    /// Widgets with a visualizer: everything else, drawn less often.
-    base: Option<Pixmap>,
-    base_at: Option<std::time::Instant>,
-    /// Hash of the last frame sent to the window (identical frames are skipped).
-    last_frame: u64,
-    animating: bool,
 }
 
 impl WinWidget {
@@ -142,12 +142,12 @@ impl WinWidget {
     /// (Re)creates the drawing buffers for the current scale.
     fn resize_buffers(&mut self) -> bool {
         let (w, h) = self.device_size();
-        match (Pixmap::new(w, h), Surface::new(w, h)) {
-            (Some(p), Some(sf)) => {
-                self.pixmap = p;
+        match (Canvas::new(w, h), Surface::new(w, h)) {
+            (Some(c), Some(sf)) => {
+                let animating = self.canvas.animating;
+                self.canvas = c;
+                self.canvas.animating = animating;
                 self.surface = sf;
-                self.base = None;
-                self.last_frame = 0;
                 true
             }
             _ => false,
@@ -215,67 +215,6 @@ fn queue_actions(widget: &str, list: Vec<String>) {
     }
     QUEUE.with(|q| q.borrow_mut().extend(list.into_iter().map(|a| (widget.to_string(), a))));
     unsafe { PostThreadMessageW(MAIN_THREAD.load(Ordering::Relaxed), WM_APP_ACTIONS, 0, 0) };
-}
-
-/// What Breezedesk remembers between runs (in `breezedesk.state`, next to the widgets):
-/// where each widget was dragged and which ones were hidden from the menu.
-#[derive(Default, serde::Serialize, serde::Deserialize)]
-struct SavedState {
-    #[serde(default)]
-    positions: std::collections::BTreeMap<String, [i32; 2]>,
-    #[serde(default)]
-    hidden: std::collections::BTreeSet<String>,
-}
-
-fn state_path(dir: &Path) -> PathBuf {
-    dir.join("breezedesk.state") // not .toml, so it is not loaded as a widget
-}
-
-fn load_state(dir: &Path) -> SavedState {
-    if let Some(st) = std::fs::read_to_string(state_path(dir)).ok().and_then(|s| toml::from_str(&s).ok()) {
-        return st;
-    }
-    // Before the rename (Plume) the state was in plume.state.
-    if let Some(st) = std::fs::read_to_string(dir.join("plume.state")).ok().and_then(|s| toml::from_str(&s).ok()) {
-        return st;
-    }
-    // Older versions saved only positions, in positions.state.
-    let positions = std::fs::read_to_string(dir.join("positions.state"))
-        .ok()
-        .and_then(|s| toml::from_str(&s).ok())
-        .unwrap_or_default();
-    SavedState { positions, ..Default::default() }
-}
-
-fn save_state(dir: &Path, st: &SavedState) {
-    let body = toml::to_string(st).unwrap_or_default();
-    let _ = std::fs::write(state_path(dir), format!("# Generated by Breezedesk: widget positions and hidden widgets.\n{body}"));
-}
-
-/// Files that trigger an automatic reload when they change.
-fn snapshot(dir: &Path) -> Vec<(PathBuf, Option<SystemTime>, u64)> {
-    fn walk(dir: &Path, depth: u32, out: &mut Vec<(PathBuf, Option<SystemTime>, u64)>) {
-        let Ok(rd) = std::fs::read_dir(dir) else { return };
-        for e in rd.flatten() {
-            let p = e.path();
-            let name = e.file_name().to_string_lossy().to_lowercase();
-            if name.starts_with('.') || name.ends_with(".state") || name.ends_with(".log") {
-                continue;
-            }
-            let Ok(md) = e.metadata() else { continue };
-            if md.is_dir() {
-                if depth < 2 {
-                    walk(&p, depth + 1, out);
-                }
-            } else {
-                out.push((p, md.modified().ok(), md.len()));
-            }
-        }
-    }
-    let mut out = Vec::new();
-    walk(dir, 0, &mut out);
-    out.sort_by(|a, b| a.0.cmp(&b.0));
-    out
 }
 
 impl App {
@@ -422,27 +361,13 @@ impl App {
             queue_actions(&ww.w.cfg.name, acts);
         }
         let (m, web, fonts, images, s) = (&self.metrics, &self.web, &mut self.fonts, &mut self.images, ww.scale);
-        let has_live = ww.w.cfg.elements.iter().any(render::is_live);
-        let animating = if has_live {
-            // Redraw the slow part only now and then; the visualizer on top every frame.
-            let stale = ww.base_at.is_none_or(|t| t.elapsed().as_millis() >= BASE_REFRESH_MS) || !update;
-            let mut anim = ww.animating;
-            if stale || ww.base.is_none() {
-                let mut base = ww.base.take().unwrap_or_else(|| ww.pixmap.clone());
-                anim = render::render(&mut ww.w, &mut base, m, web, fonts, images, s, render::Layer::Base);
-                ww.base = Some(base);
-                ww.base_at = Some(std::time::Instant::now());
-            }
-            if let Some(base) = &ww.base {
-                ww.pixmap.data_mut().copy_from_slice(base.data());
-            }
-            render::render(&mut ww.w, &mut ww.pixmap, m, web, fonts, images, s, render::Layer::Live);
-            anim
-        } else {
-            render::render(&mut ww.w, &mut ww.pixmap, m, web, fonts, images, s, render::Layer::All)
-        };
-        if animating != ww.animating {
-            ww.animating = animating;
+        let cfg = &ww.w.cfg;
+        let opacity = if ww.w.mouse_over { cfg.hover_opacity.unwrap_or(cfg.opacity) } else { cfg.opacity };
+        let was_animating = ww.canvas.animating;
+        // Nothing changed since the last frame (most seconds for most widgets): skip.
+        let changed = ww.canvas.draw(&mut ww.w, m, web, fonts, images, s, update, opacity);
+        let animating = ww.canvas.animating;
+        if animating != was_animating {
             unsafe {
                 if animating {
                     SetTimer(ww.hwnd, TIMER_ANIM, 16, None);
@@ -451,24 +376,12 @@ impl App {
                 }
             }
         }
-
-        let cfg = &ww.w.cfg;
-        let opacity = if ww.w.mouse_over { cfg.hover_opacity.unwrap_or(cfg.opacity) } else { cfg.opacity };
-        // Nothing changed since the last frame (most seconds for most widgets): skip.
-        let frame = {
-            use std::hash::{Hash, Hasher};
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            ww.pixmap.data().hash(&mut h);
-            opacity.hash(&mut h);
-            h.finish()
-        };
-        if frame == ww.last_frame {
+        if !changed {
             return;
         }
-        ww.last_frame = frame;
 
         // tiny-skia uses premultiplied RGBA; Windows wants premultiplied BGRA.
-        let src = ww.pixmap.data();
+        let src = ww.canvas.pixmap.data();
         let dst = unsafe { std::slice::from_raw_parts_mut(ww.surface.bits, src.len()) };
         for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
             d[0] = s[2];
@@ -553,6 +466,46 @@ impl App {
     }
 }
 
+impl App {
+    /// A key for the focused text field. False if no field is being typed in.
+    fn key(&mut self, i: usize, key: Key) -> bool {
+        let Some(list) = self.widgets[i].w.key(key, &self.metrics, &self.web) else { return false };
+        queue_actions(&self.widgets[i].w.cfg.name.clone(), list);
+        self.paint(i, false);
+        true
+    }
+
+    fn blur(&mut self, hwnd: HWND) {
+        if let Some(i) = self.index_of(hwnd) {
+            if self.widgets[i].w.blur() {
+                self.paint(i, false);
+            }
+        }
+    }
+}
+
+/// The clipboard's text, for Ctrl+V in a text field.
+fn clipboard_text(hwnd: HWND) -> Option<String> {
+    const CF_UNICODETEXT: u32 = 13;
+    const MAX: usize = 64 * 1024;
+    unsafe {
+        if OpenClipboard(hwnd) == 0 {
+            return None;
+        }
+        let h = GetClipboardData(CF_UNICODETEXT);
+        let p = if h.is_null() { null() } else { GlobalLock(h) as *const u16 };
+        let text = (!p.is_null()).then(|| {
+            let units = std::slice::from_raw_parts(p, (GlobalSize(h) / 2).min(MAX));
+            let end = units.iter().position(|&c| c == 0).unwrap_or(units.len());
+            let s = String::from_utf16_lossy(&units[..end]);
+            GlobalUnlock(h);
+            s
+        });
+        CloseClipboard();
+        text
+    }
+}
+
 fn create_window(w: Widget, positions: &std::collections::BTreeMap<String, [i32; 2]>, shown: bool) -> Option<WinWidget> {
     let cfg = &w.cfg;
     let [x, y] = positions.get(&cfg.name).copied().unwrap_or([cfg.x, cfg.y]);
@@ -587,7 +540,7 @@ fn create_window(w: Widget, positions: &std::collections::BTreeMap<String, [i32;
     // Scale for the monitor the widget is on (125%, 150%... in Windows settings).
     let scale = dpi_scale(hwnd) * cfg.scale.max(0.1);
     let (width, height) = device_size(cfg, scale);
-    let pixmap = Pixmap::new(width, height)?;
+    let canvas = Canvas::new(width, height)?;
     let surface = Surface::new(width, height)?;
     unsafe {
         if let Some(bg) = &cfg.background {
@@ -606,13 +559,9 @@ fn create_window(w: Widget, positions: &std::collections::BTreeMap<String, [i32;
         w,
         hwnd,
         scale,
-        pixmap,
+        canvas,
         surface,
         shown,
-        base: None,
-        base_at: None,
-        last_frame: 0,
-        animating: false,
     })
 }
 
@@ -823,10 +772,10 @@ fn process_actions() {
             Action::Refresh => {
                 with_app(|a| a.index_by_name(&widget).map(|i| a.paint(i, true)));
             }
-            Action::Set(name, src) => {
+            Action::Set(name, src, save) => {
                 with_app(|a| {
                     let i = a.index_by_name(&widget)?;
-                    if let Err(e) = a.widgets[i].w.set_var(&name, &src, &a.metrics, &a.web) {
+                    if let Err(e) = a.widgets[i].w.set_var(&name, &src, save, &a.metrics, &a.web) {
                         crate::log::log(format!("[{widget}] !set: {e}"));
                     }
                     a.paint(i, true);
@@ -996,6 +945,7 @@ fn show_menu(hwnd: HWND) {
             (MENU_LOCK, "Lock positions", MF_STRING | if locked { MF_CHECKED } else { MF_UNCHECKED }),
             (0, "", MF_SEPARATOR),
             (MENU_EDITOR, "Edit widgets...", MF_STRING),
+            (MENU_GALLERY, "Get more widgets...", MF_STRING),
             (MENU_RELOAD, "Reload widgets", MF_STRING),
             (MENU_EDIT, "Open widgets folder", MF_STRING),
             (MENU_EXAMPLES, "Install example widgets", MF_STRING),
@@ -1038,6 +988,7 @@ fn show_menu(hwnd: HWND) {
                     open_editor(&dir);
                 }
             }
+            MENU_GALLERY => shell_open(crate::package::GALLERY_URL, None),
             MENU_TOGGLE => {
                 with_app(|a| a.set_hidden(!a.hidden));
             }
@@ -1262,6 +1213,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             0
         }
+        WM_APP_ACTIVATE => {
+            with_app(|a| {
+                a.set_hidden(false);
+                a.notify("Breezedesk", "Breezedesk is already running. Use the tray icon to manage your widgets.", false);
+            });
+            0
+        }
         m if m != 0 && m == WM_TASKBAR_CREATED.load(Ordering::Relaxed) => {
             with_app(|a| a.tray.as_ref().map(|t| t.add()));
             0
@@ -1285,6 +1243,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         // Auto-reload when a widget file changes.
         WM_TIMER if wp == TIMER_WATCH => {
             with_app(|a| {
+                a.widgets.iter().for_each(|w| w.w.store.borrow_mut().flush_due());
                 if snapshot(&a.dir) != a.watch {
                     a.load();
                 }
@@ -1307,17 +1266,21 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             hit.flatten().unwrap_or(HTCLIENT) as LRESULT
         }
         WM_SETCURSOR => {
-            let hand = with_app(|a| {
+            let cursor = with_app(|a| {
                 let mut pt = POINT { x: 0, y: 0 };
                 GetCursorPos(&mut pt);
                 let (i, x, y) = locate(a, hwnd, pt.x, pt.y)?;
                 let s = a.widgets[i].scale;
                 let w = &a.widgets[i].w;
                 let el = w.clickable_at(x as f32 / s, y as f32 / s)?;
-                Some(!w.cfg.elements[el].on_click.is_empty())
+                let el = &w.cfg.elements[el];
+                if matches!(el.kind, config::Kind::Input { .. }) {
+                    return Some(IDC_IBEAM);
+                }
+                (!el.on_click.is_empty()).then_some(IDC_HAND)
             });
-            if hand.flatten().unwrap_or(false) {
-                SetCursor(LoadCursorW(null_mut(), IDC_HAND));
+            if let Some(c) = cursor.flatten() {
+                SetCursor(LoadCursorW(null_mut(), c));
                 return 1;
             }
             DefWindowProcW(hwnd, msg, wp, lp)
@@ -1346,6 +1309,75 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 a.hover(i, inside.then_some((x, y)));
                 Some(())
             });
+            0
+        }
+        // Pressing a text field gives it the keyboard; pressing elsewhere leaves it.
+        WM_LBUTTONDOWN => {
+            let (x, y) = point_of(lp);
+            let typing = with_app(|a| {
+                let i = a.index_of(hwnd)?;
+                let ww = &mut a.widgets[i];
+                if ww.w.focus_at(x as f32 / ww.scale, y as f32 / ww.scale) {
+                    a.paint(i, false);
+                }
+                Some(a.widgets[i].w.focus.is_some())
+            });
+            if typing.flatten().unwrap_or(false) {
+                SetFocus(hwnd);
+            }
+            0
+        }
+        WM_NCLBUTTONDOWN => {
+            with_app(|a| a.blur(hwnd));
+            DefWindowProcW(hwnd, msg, wp, lp)
+        }
+        WM_KILLFOCUS => {
+            with_app(|a| a.blur(hwnd));
+            DefWindowProcW(hwnd, msg, wp, lp)
+        }
+        // Editing keys. Text comes as WM_CHAR, with the layout and accents applied.
+        WM_KEYDOWN => {
+            let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
+            let key = match wp as u16 {
+                VK_DELETE => Key::Delete(ctrl),
+                VK_LEFT => Key::Left(ctrl),
+                VK_RIGHT => Key::Right(ctrl),
+                VK_HOME => Key::Home,
+                VK_END => Key::End,
+                _ => return DefWindowProcW(hwnd, msg, wp, lp),
+            };
+            let used = with_app(|a| a.index_of(hwnd).map(|i| a.key(i, key)));
+            if used.flatten().unwrap_or(false) { 0 } else { DefWindowProcW(hwnd, msg, wp, lp) }
+        }
+        WM_CHAR => {
+            let key = match wp as u32 {
+                0x08 => Key::Backspace(false),
+                0x7F => Key::Backspace(true), // Ctrl+Backspace
+                0x0D => Key::Enter,
+                0x1B => Key::Escape,
+                0x16 => {
+                    // Ctrl+V. Read before borrowing the app: another program may
+                    // have to produce the text, and that can call us back.
+                    let typing = with_app(|a| a.index_of(hwnd).is_some_and(|i| a.widgets[i].w.focus.is_some()));
+                    match typing.unwrap_or(false).then(|| clipboard_text(hwnd)).flatten() {
+                        Some(t) => Key::Text(t),
+                        None => return 0,
+                    }
+                }
+                c if c < 0x20 => return 0, // other shortcuts
+                c => {
+                    // Emoji come as two messages (a surrogate pair).
+                    static HIGH: AtomicU32 = AtomicU32::new(0);
+                    let high = HIGH.swap(if (0xD800..0xDC00).contains(&c) { c } else { 0 }, Ordering::Relaxed);
+                    let units = [high as u16, c as u16];
+                    let units = if (0xDC00..0xE000).contains(&c) { &units[..] } else { &units[1..] };
+                    match String::from_utf16(units) {
+                        Ok(s) => Key::Text(s),
+                        Err(_) => return 0,
+                    }
+                }
+            };
+            with_app(|a| a.index_of(hwnd).map(|i| a.key(i, key)));
             0
         }
         WM_LBUTTONUP | WM_MBUTTONUP => {
@@ -1449,7 +1481,50 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     }
 }
 
+/// The tray window of the running Breezedesk, if there is one.
+fn running_tray() -> HWND {
+    let (class, title) = (wide("BreezedeskWidget"), wide("BreezedeskTray"));
+    unsafe { FindWindowW(class.as_ptr(), title.as_ptr()) }
+}
+
+/// Makes sure only one Breezedesk runs per Windows session. Returns false
+/// (after waking the running one) when another copy already owns the mutex.
+///
+/// A named mutex rather than a lock file: Windows releases it when the process
+/// dies, even on a crash or a kill, so nothing is ever left behind. The next
+/// owner then gets WAIT_ABANDONED, which is fine here (it guards no data).
+fn single_instance() -> bool {
+    const WAIT_OBJECT_0: u32 = 0;
+    const WAIT_ABANDONED: u32 = 0x80;
+    // "Local\": one per logged-on session, so fast user switching still works.
+    let name = wide("Local\\Breezedesk.SingleInstance");
+    let mutex = unsafe { CreateMutexW(null(), 0, name.as_ptr()) };
+    if mutex.is_null() {
+        return true; // can't tell: better to run than to refuse to start
+    }
+    let take = |ms: u32| matches!(unsafe { WaitForSingleObject(mutex, ms) }, WAIT_OBJECT_0 | WAIT_ABANDONED);
+    // The mutex is never closed: it is held (by this, the main thread) until we exit.
+    if take(0) {
+        return true;
+    }
+    // Taken. Usually a running copy: wake it. Without its window, the owner is
+    // either still starting or quitting (the updater relaunches us while the
+    // old process exits), so give it a few seconds to go away.
+    if running_tray().is_null() && take(5000) {
+        return true;
+    }
+    let tray = running_tray();
+    if !tray.is_null() {
+        unsafe { PostMessageW(tray, WM_APP_ACTIVATE, 0, 0) };
+    }
+    false
+}
+
 pub fn run(dir: PathBuf) {
+    // Before the log: starting the log empties the running copy's file.
+    if !single_instance() {
+        return;
+    }
     crate::log::init(dir.join("breezedesk.log"));
     tray::migrate_from_plume();
     unsafe {
