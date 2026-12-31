@@ -723,4 +723,105 @@ mod tests {
         assert_eq!(el.on_click.0.len(), 2);
         assert!(matches!(&el.kind, Kind::Bar { color: ColorSpec::Dynamic(_), .. }));
     }
+
+    fn load(src: &str) -> Result<WidgetConfig, String> {
+        toml::from_str(&format!("name = 't'\nwidth = 10\nheight = 10\n{src}")).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn defaults() {
+        let w = load("[background]\n[[element]]\ntype = 'text'\nx = 0\ny = 0\ntext = 'a'").unwrap();
+        assert!(w.enabled && w.draggable && !w.click_through);
+        assert_eq!((w.update_ms, w.opacity, w.scale, w.z), (1000, 255, 1.0, ZOrder::Bottom));
+        assert_eq!(w.background.unwrap().blur, Blur::None);
+        let el = &w.elements[0];
+        assert!(!el.interactive() && !el.clickable() && el.animate == 0);
+        assert!(matches!(&el.kind, Kind::Text { size, align: Align::Left, bold: false, wrap: None, .. } if *size == 14.0));
+    }
+
+    #[test]
+    fn old_names_still_work() {
+        let el = |s: &str| load(&format!("[[element]]\nx = 0\ny = 0\n{s}")).unwrap().elements.remove(0).kind;
+        assert!(matches!(el("type = 'text'\ntext = 'a'\nmax_width = 50"), Kind::Text { wrap: Some(w), .. } if w == 50.0));
+        assert!(matches!(el("type = 'ring'\nradius = 5\nsource = 'cpu'"), Kind::Ring { value: Expr(Ast::Var(n)), .. } if n == "cpu"));
+        assert!(matches!(el("type = 'graph'\nw = 5\nh = 5\nsource = 'cpu'"), Kind::Graph { .. }));
+    }
+
+    #[test]
+    fn mistakes_are_reported() {
+        for s in [
+            "[[element]]\ntype = 'text'\nx = 0\ny = 0",
+            "[[element]]\ntype = 'nope'\nx = 0\ny = 0",
+            "[[element]]\ntype = 'text'\nx = 0\ny = 0\ntext = '{1 +}'",
+            "[[element]]\ntype = 'text'\nx = 0\ny = 0\ntext = 'a'\ncolor = '#12'",
+            "z = 'above'",
+        ] {
+            assert!(load(s).is_err(), "{s}");
+        }
+    }
+
+    #[test]
+    fn colors_that_change() {
+        struct E;
+        impl expr::Env for E {
+            fn var(&self, n: &str) -> Option<expr::Value> {
+                (n == "accent").then(|| expr::Value::Str("#FF0000".into()))
+            }
+            fn call(&self, _: &str, _: &[expr::Value]) -> Option<expr::Value> {
+                None
+            }
+        }
+        let c = |s: &str| {
+            let el = load(&format!("[[element]]\ntype = 'rect'\nx = 0\ny = 0\nw = 1\nh = 1\ncolor = \"{s}\"")).unwrap().elements.remove(0);
+            let Kind::Rect { color, .. } = el.kind else { unreachable!() };
+            color.resolve(&E)
+        };
+        let red = Rgba { r: 255, g: 0, b: 0, a: 255 };
+        assert_eq!([c("accent"), c("{accent}"), c("{accent}80")], [red, red, Rgba { a: 128, ..red }]);
+        assert_eq!(c("missing"), Rgba::WHITE); // still visible
+        assert!(Rgba::parse("#ÿÿÿ").is_none() && Rgba::parse("#GG0000").is_none() && Rgba::parse("").is_none());
+    }
+
+    #[test]
+    fn folders() {
+        let d = std::env::temp_dir().join(format!("breezedesk-cfg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        assert_eq!(load_dir(&d).1.len(), 1); // no such folder
+        std::fs::create_dir_all(&d).unwrap();
+        for (f, s) in [("b.toml", "name = 'b'\nwidth = 1\nheight = 1"), ("a.toml", "name = 'a'\nwidth = 1\nheight = 1"), ("off.toml", "name = 'off'\nwidth = 1\nheight = 1\nenabled = false"), ("bad.toml", "width = "), ("notes.txt", "x")] {
+            std::fs::write(d.join(f), s).unwrap();
+        }
+        let (ws, errors) = load_dir(&d);
+        assert_eq!(ws.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        assert!(errors.len() == 1 && errors[0].contains("bad.toml"), "{errors:?}");
+        assert_eq!(ws[0].data_name.as_deref(), Some("a"));
+        assert_eq!(ws[0].resolve("img/x.png"), d.join("img/x.png"));
+        assert_eq!(ws[0].resolve(&d.to_string_lossy()), d); // absolute paths stay
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// What an element reads is measured from the start, wherever it is used.
+    #[test]
+    fn names_used_by_every_element() {
+        let common = "x = 0\ny = 0\nvisible = 'v1'\nrotate = 'v2'\nhover_color = 'v3'\non_click = '{v4}'\n";
+        for (el, want) in [
+            ("type = 'text'\ntext = '{a}'\ncolor = 'b'", "a b"),
+            ("type = 'rect'\nw = 1\nh = 1\ncolor = 'a'\nborder = 'b'", "a b"),
+            ("type = 'bar'\nw = 1\nh = 1\nvalue = 'a'\nmin = 'b'\nmax = 'c'\ncolor = 'd'\nbackground = 'e'", "a b c d e"),
+            ("type = 'ring'\nradius = 1\nvalue = 'a'\nmin = 'b'\nmax = 'c'\ncolor = 'd'\nbackground = 'e'", "a b c d e"),
+            ("type = 'graph'\nw = 1\nh = 1\nvalue = 'a'\nmin = 'b'\nmax = 'c'\ncolor = 'd'\nfill = 'e'", "a b c d e"),
+            ("type = 'image'\npath = '{a}'\nhover_path = '{b}'", "a b"),
+            ("type = 'spectrum'\nw = 1\nh = 1\ncolor = 'a'", "a audio_level"),
+            ("type = 'calendar'\nw = 1\nh = 1\ncolor = 'a'\ndim_color = 'b'\ntoday_color = 'c'\ntoday_text = 'd'\noffset = 'e'", "a b c d e"),
+            ("type = 'input'\nw = 1\nh = 1\nvariable = 'x'\nplaceholder = '{a}'\ncolor = 'b'\nborder = 'c'\nfocus_color = 'd'\non_submit = '{e}'", "a b c d e"),
+        ] {
+            let mut names = std::collections::BTreeSet::new();
+            load(&format!("[[element]]\n{common}{el}")).unwrap().elements[0].names(&mut |n| {
+                names.insert(n.to_string());
+            });
+            for n in want.split(' ').chain(["v1", "v2", "v3", "v4"]) {
+                assert!(names.contains(n), "{el}: {n} not in {names:?}");
+            }
+        }
+    }
 }

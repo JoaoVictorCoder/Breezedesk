@@ -64,7 +64,7 @@ pub fn cleanup() {
 
 pub const COMMANDS: &str = "show, activate, hide, toggle, toggle:<widget>, reload, lock, editor, gallery, folder, examples, log, autostart, auto-update, check-update, update, status, quit";
 
-fn parse(line: &str) -> Option<Cmd> {
+pub(super) fn parse(line: &str) -> Option<Cmd> {
     let (name, arg) = line.split_once(':').map_or((line, ""), |(a, b)| (a, b));
     Some(match (name, arg) {
         ("show", _) => Cmd::Show,
@@ -136,4 +136,52 @@ pub fn listen(remote: Remote) -> Option<()> {
         }
     });
     Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_listed_command_exists() {
+        for c in COMMANDS.split(", ").filter(|c| *c != "status") {
+            assert!(parse(c).is_some(), "{c}");
+        }
+        assert!(matches!(parse("toggle:a:b"), Some(Cmd::ToggleWidget(w)) if w == "a:b"));
+        assert!(parse("").is_none() && parse("Show").is_none());
+    }
+
+    /// What a client gets for a line, and the commands that reached the app.
+    fn ask(line: &str, status: &str) -> (String, usize) {
+        use std::os::fd::AsRawFd;
+        let wake = std::fs::OpenOptions::new().write(true).open("/dev/null").unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let remote = Remote { tx, wake: wake.as_raw_fd() };
+        let (mut client, server) = UnixStream::pair().unwrap();
+        client.write_all(line.as_bytes()).unwrap();
+        let status = status.to_string();
+        let app = std::thread::spawn(move || {
+            rx.iter()
+                .map(|c| {
+                    if let Cmd::Status(answer) = c {
+                        answer.send(status.clone()).unwrap();
+                    }
+                })
+                .count()
+        });
+        serve(server, &remote);
+        drop(remote);
+        let mut out = String::new();
+        BufReader::new(client).read_line(&mut out).unwrap();
+        (out.trim_end().to_string(), app.join().unwrap())
+    }
+
+    #[test]
+    fn answers() {
+        assert_eq!(ask("ping\n", ""), ("pong".into(), 0));
+        assert_eq!(ask("reload\n", ""), ("ok".into(), 1));
+        assert_eq!(ask("status\n", "{}"), ("{}".into(), 1));
+        let (answer, sent) = ask("dance\n", "");
+        assert!(answer.starts_with("error: unknown command") && sent == 0, "{answer}");
+    }
 }

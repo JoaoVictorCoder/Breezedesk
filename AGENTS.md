@@ -103,3 +103,5 @@ Never push directly to `main`, never force-push `main` or `dev`, never create or
 - `build.rs` embeds the icon, manifest and version info into the Windows exe (antivirus heuristics distrust exes without them). On Linux it does nothing.
 - GNOME has no layer-shell: widgets there use the X11 backend through XWayland.
 - `--preview` is the way to check rendering in a headless environment (like a cloud agent).
+- Tests run in parallel. Rendering tests use a fixed font (`epaint_default_fonts`, a dev-dependency), not the machine's fonts. Editor tests that depend on the language take `i18n::test_lock()` first, because the language is global.
+- `panic = "abort"`: a panic in any code that reads widget files, expressions or data from other programs closes the whole app. Test strange input.

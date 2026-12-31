@@ -223,4 +223,22 @@ mod tests {
         assert_eq!(pick_symbol(&[0xff95, 0xffb7], 0x10), Some(0xffb7));
         assert_eq!(pick_symbol(&[0, 0], 0), None);
     }
+
+    #[test]
+    fn keys_in_a_text_field() {
+        use xkbcommon_dl::keysyms as k;
+        let mut c = Compose::new();
+        let mut t = |sym: u32, ctrl: bool, alt: bool| translate(&mut c, sym, ctrl, alt);
+        assert!(matches!(t(k::BackSpace, true, false), Typed::Key(Key::Backspace(true))));
+        assert!(matches!(t(k::KP_Left, false, false), Typed::Key(Key::Left(false))));
+        assert!(matches!(t(k::KP_Enter, false, false), Typed::Key(Key::Enter)));
+        assert!(matches!(t(k::Escape, false, false), Typed::Key(Key::Escape)));
+        assert!(matches!(t(k::v, true, false), Typed::Paste));
+        assert!(matches!(t(k::a, false, false), Typed::Key(Key::Text(s)) if s == "a"));
+        assert!(matches!(t(k::ccedilla, false, false), Typed::Key(Key::Text(s)) if s == "ç"));
+        // Shortcuts and keys that type nothing.
+        for (sym, ctrl, alt) in [(k::a, true, false), (k::a, false, true), (k::F1, false, false), (k::Insert, false, false), (k::Shift_L, false, false)] {
+            assert!(matches!(t(sym, ctrl, alt), Typed::Nothing), "{sym:#x}");
+        }
+    }
 }

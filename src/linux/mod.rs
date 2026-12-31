@@ -927,6 +927,12 @@ fn wake_pipe() -> Option<(RawFd, RawFd)> {
 }
 
 /// True if another Breezedesk answers on the control socket.
+/// Tests: is this a command the running app takes?
+#[cfg(test)]
+pub fn understands(cmd: &str) -> bool {
+    cmd == "status" || ipc::parse(cmd).is_some()
+}
+
 pub fn running() -> bool {
     ipc::send("ping").is_ok()
 }

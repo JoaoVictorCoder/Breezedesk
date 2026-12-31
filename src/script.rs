@@ -259,4 +259,25 @@ mod tests {
         assert_eq!(s.call("sandbox", &[], &env).unwrap().to_string(), "nilnilnil");
         assert!(s.call("missing", &[], &env).is_err());
     }
+
+    #[test]
+    fn natural_decimals() {
+        for (n, d) in [(1.0, 0), (1.5, 1), (1.25, 2), (0.123456, 2), (-3.5, 1), (f64::NAN, 0), (f64::INFINITY, 0)] {
+            assert_eq!(decimals(n), d, "{n}");
+        }
+    }
+
+    #[test]
+    fn broken_scripts_give_errors() {
+        let dir = std::env::temp_dir().join(format!("breezedesk-broken-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("b.lua");
+        std::fs::write(&p, "function update( end").unwrap();
+        assert!(Script::load(&p, "test", Rc::default()).is_err());
+        assert!(Script::load(&dir.join("missing.lua"), "test", Rc::default()).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+        let env = E(HashMap::new());
+        assert!(script("function update() error('oops') end").update(&env).is_err());
+        assert!(script("local x = 1").update(&env).unwrap().is_empty()); // update() is optional
+    }
 }

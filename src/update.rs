@@ -125,4 +125,44 @@ mod tests {
         assert_eq!(r.checksum_url.as_deref(), Some("https://dl/setup.sha256"));
         assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
+
+    #[test]
+    fn incomplete_releases() {
+        assert!(parse_release("not json").is_err());
+        assert!(parse_release("{}").is_err());
+        assert!(parse_release(r#"{"tag_name":"nightly"}"#).is_err());
+        // Published, but the files are still being uploaded: nothing to install yet.
+        let r = parse_release(r#"{"tag_name":"v9.0.0","assets":[]}"#).unwrap();
+        assert!(download(&r).is_err());
+        assert_eq!(fmt(r.version), "9.0.0");
+    }
+
+    /// An installer that does not match its published checksum is never kept.
+    #[cfg(not(windows))] // curl reads file://, WinHTTP does not
+    #[test]
+    fn checksum_is_enforced() {
+        let dir = std::env::temp_dir().join(format!("breezedesk-sum-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let url = |name: &str, body: &str| {
+            std::fs::write(dir.join(name), body).unwrap();
+            Some(format!("file://{}", dir.join(name).display()))
+        };
+        let mut r = Release {
+            version: (99, 0, std::process::id() as u64),
+            page: String::new(),
+            installer_url: url("setup", "abc"),
+            checksum_url: url("good", &format!("{}  {INSTALLER}\n", sha256_hex(b"abc").to_uppercase())),
+        };
+        let path = download(&r).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"abc");
+        std::fs::remove_file(&path).unwrap();
+        for (name, sum) in [("bad", sha256_hex(b"other")), ("empty", String::new())] {
+            r.checksum_url = url(name, &sum);
+            assert!(download(&r).is_err(), "{name}");
+            assert!(!path.exists());
+        }
+        r.checksum_url = None;
+        assert!(download(&r).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
