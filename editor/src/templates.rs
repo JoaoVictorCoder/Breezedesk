@@ -274,6 +274,7 @@ mod tests {
 
     #[test]
     fn templates_are_valid_toml() {
+        let _lang = crate::i18n::test_lock();
         for lang in ["pt", "en"] {
             crate::i18n::set(lang);
             for tp in widget_templates() {
@@ -300,5 +301,16 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn new_elements_go_below() {
+        let b = |s: &str| bottom(s.parse::<toml_edit::DocumentMut>().unwrap().as_table());
+        assert_eq!(b("type = 'rect'\ny = 10\nh = 20"), 30.0);
+        assert_eq!(b("type = 'ring'\ny = 50\nradius = 40"), 90.0); // y is the center
+        assert_eq!(b("type = 'image'\ny = 1\nw = 30"), 31.0);
+        assert_eq!(b("type = 'image'\ny = 1\nw = 30\nh = 5.5"), 6.5);
+        assert!(b("type = 'text'\ny = 0\nsize = 10\ntext = \"a\\nb\"") > b("type = 'text'\ny = 0\nsize = 10\ntext = 'a'"));
+        assert_eq!(b(""), 0.0);
     }
 }

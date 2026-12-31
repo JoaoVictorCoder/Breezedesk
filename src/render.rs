@@ -947,3 +947,339 @@ pub fn rounded_rect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<Path> {
     pb.close();
     pb.finish()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Scene {
+        w: Widget,
+        m: Metrics,
+        web: Web,
+        fonts: Fonts,
+        images: Images,
+        pm: Pixmap,
+        scale: f32,
+    }
+
+    /// The fixed test font, as a file.
+    fn font() -> String {
+        static FILE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+        let p = FILE.get_or_init(|| {
+            let p = std::env::temp_dir().join(format!("breezedesk-test-font-{}.ttf", std::process::id()));
+            std::fs::write(&p, epaint_default_fonts::UBUNTU_LIGHT).unwrap();
+            p
+        });
+        p.to_string_lossy().replace('\\', "/")
+    }
+
+    impl Scene {
+        /// A 100x100 widget with the given TOML.
+        fn new(src: &str, scale: f32) -> Scene {
+            let cfg = toml::from_str(&format!("name = 't'\nwidth = 100\nheight = 100\nfont = '{}'\n{src}", font())).unwrap();
+            let m = Metrics::new();
+            let (w, errors) = Widget::new(cfg, &m);
+            assert!(errors.is_empty(), "{errors:?}");
+            let side = (100.0 * scale) as u32;
+            let mut s = Scene { w, m, web: Web::default(), fonts: Fonts::default(), images: Images::default(), pm: Pixmap::new(side, side).unwrap(), scale };
+            s.w.update(&s.m, &s.web);
+            s.draw(Layer::All);
+            s
+        }
+
+        fn draw(&mut self, layer: Layer) -> Option<Deps> {
+            render_recorded(&mut self.w, &mut self.pm, &self.m, &self.web, &mut self.fonts, &mut self.images, self.scale, layer).1
+        }
+
+        fn set(&mut self, name: &str, v: f64) {
+            self.w.set_var(name, &v.to_string(), false, &self.m, &self.web).unwrap();
+            self.w.update(&self.m, &self.web);
+            self.draw(Layer::All);
+        }
+
+        /// Color at a point (device pixels).
+        fn at(&self, x: u32, y: u32) -> [u8; 4] {
+            let p = self.pm.pixel(x, y).unwrap().demultiply();
+            [p.red(), p.green(), p.blue(), p.alpha()]
+        }
+
+        /// Smallest rectangle (x0, y0, x1, y1) with everything painted.
+        fn painted(&self) -> Option<(u32, u32, u32, u32)> {
+            let w = self.pm.width();
+            let on = self.pm.pixels().iter().enumerate().filter(|(_, p)| p.alpha() > 0).map(|(i, _)| (i as u32 % w, i as u32 / w));
+            on.fold(None, |b, (x, y)| {
+                let (x0, y0, x1, y1) = b.unwrap_or((x, y, x, y));
+                Some((x0.min(x), y0.min(y), x1.max(x), y1.max(y)))
+            })
+        }
+
+        fn bounds(&self, i: usize) -> Rect {
+            self.w.states[i].bounds.unwrap()
+        }
+    }
+
+    const NONE: [u8; 4] = [0; 4];
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const GREEN: [u8; 4] = [0, 255, 0, 255];
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+
+    #[test]
+    fn background_corners_and_border() {
+        let s = Scene::new("[background]\ncolor = '#FF0000'\nradius = 20\nborder = '#0000FF'\nborder_width = 4", 1.0);
+        assert_eq!((s.at(50, 50), s.at(50, 1), s.at(1, 50)), (RED, BLUE, BLUE));
+        assert_eq!((s.at(0, 0), s.at(99, 99)), (NONE, NONE)); // rounded
+    }
+
+    #[test]
+    fn bars_show_their_value() {
+        let bar = "[[element]]\ntype = 'bar'\nx = 0\ny = 0\nw = 100\nh = 100\ncolor = '#FF0000'\nbackground = '#00FF00'\nvalue = 'v'\n";
+        let mut s = Scene::new(&format!("[variables]\nv = 25\n{bar}"), 1.0);
+        assert_eq!((s.at(10, 50), s.at(23, 50), s.at(27, 50)), (RED, RED, GREEN));
+        s.set("v", 500.0); // above the maximum: full, not beyond
+        assert_eq!(s.at(99, 50), RED);
+        s.set("v", -5.0);
+        assert_eq!(s.at(0, 50), GREEN);
+        // Vertical bars grow upwards; `min` moves the start.
+        let s = Scene::new(&format!("[variables]\nv = 75\n{bar}vertical = true\nmin = 50"), 1.0);
+        assert_eq!((s.at(50, 40), s.at(50, 60)), (GREEN, RED));
+        let s = Scene::new(&format!("[variables]\nv = 75\n{bar}min = 100"), 1.0); // min = max
+        assert_eq!(s.at(50, 50), GREEN);
+    }
+
+    #[test]
+    fn rings_start_at_the_top() {
+        let s = Scene::new("[[element]]\ntype = 'ring'\nx = 50\ny = 50\nradius = 40\nthickness = 10\nvalue = 25\ncolor = '#FF0000'\nbackground = '#00FF00'\nround_caps = false", 1.0);
+        // A quarter: from the top, clockwise, to the right.
+        assert_eq!((s.at(78, 22), s.at(78, 78), s.at(22, 22)), (RED, GREEN, GREEN));
+        assert_eq!((s.at(50, 50), s.at(2, 2)), (NONE, NONE));
+        assert_eq!(s.bounds(0), Rect::from_xywh(5.0, 5.0, 90.0, 90.0).unwrap());
+        assert!(arc(0.0, 0.0, 0.0, 0.0, 90.0).is_none() && arc(0.0, 0.0, 10.0, 0.0, 0.0).is_none());
+        assert!(rounded_rect(0.0, 0.0, 0.0, 5.0, 1.0).is_none() && rounded_rect(0.0, 0.0, 5.0, -1.0, 1.0).is_none());
+    }
+
+    #[test]
+    fn graphs_draw_their_history() {
+        let mut s = Scene::new("[variables]\nv = 0\n[[element]]\ntype = 'graph'\nx = 0\ny = 0\nw = 100\nh = 100\nstep = 50\nline_width = 4\nvalue = 'v'\ncolor = '#FF0000'\nfill = '#0000FF'", 1.0);
+        assert!(s.painted().is_none()); // one sample is not a line yet
+        s.set("v", 100.0);
+        s.set("v", 100.0);
+        // 0, 100, 100: a slope in the left half, then a flat line at the top.
+        assert_eq!((s.at(75, 1), s.at(75, 50), s.at(25, 80), s.at(10, 20)), (RED, BLUE, BLUE, NONE));
+    }
+
+    #[test]
+    fn hidden_and_hovered_elements() {
+        let rect = "[[element]]\ntype = 'rect'\nx = 0\ny = 0\nw = 50\nh = 50\ncolor = '#FF0000'\n";
+        let mut s = Scene::new(&format!("[variables]\non = 0\n{rect}visible = 'on'\nhover_color = '#0000FF'"), 1.0);
+        assert!(s.painted().is_none() && s.w.states[0].bounds.is_none());
+        s.set("on", 1.0);
+        assert_eq!((s.at(25, 25), s.w.element_at(25.0, 25.0)), (RED, Some(0)));
+        s.w.hovered = Some(0);
+        s.draw(Layer::All);
+        assert_eq!(s.at(25, 25), BLUE);
+        s.set("on", 0.0); // hidden again: it can't be clicked where it was
+        assert_eq!(s.w.element_at(25.0, 25.0), None);
+    }
+
+    #[test]
+    fn rotation_and_scale() {
+        let rect = "[[element]]\ntype = 'rect'\nx = 20\ny = 45\nw = 60\nh = 10\ncolor = '#FF0000'\n";
+        assert_eq!(Scene::new(rect, 1.0).painted(), Some((20, 45, 79, 54)));
+        assert_eq!(Scene::new(rect, 2.0).painted(), Some((40, 90, 159, 109)));
+        let s = Scene::new(&format!("{rect}rotate = 90"), 1.0); // around its center
+        assert_eq!((s.at(50, 25), s.at(25, 50)), (RED, NONE));
+        let s = Scene::new(&format!("{rect}rotate = 90\nrotate_center = [20, 45]"), 1.0);
+        assert_eq!((s.at(15, 70), s.at(50, 50)), (RED, NONE));
+    }
+
+    #[test]
+    fn text_alignment() {
+        let text = |extra: &str, scale: f32| Scene::new(&format!("[[element]]\ntype = 'text'\nx = 50\ny = 10\ntext = 'Hello'\nsize = 16\n{extra}"), scale);
+        let (l, c, r) = (text("", 1.0), text("align = 'center'", 1.0), text("align = 'right'", 1.0));
+        let w = l.bounds(0).width();
+        assert!((25.0..60.0).contains(&w), "{w}");
+        assert_eq!(l.bounds(0).left(), 50.0);
+        assert!((c.bounds(0).left() - (50.0 - w / 2.0)).abs() < 0.01);
+        assert!((r.bounds(0).right() - 50.0).abs() < 0.01);
+        // The ink is inside the reported area (what the mouse tests use).
+        for s in [&l, &c, &r] {
+            let (b, p) = (s.bounds(0), s.painted().unwrap());
+            assert!(p.0 as f32 >= b.left() - 1.0 && p.2 as f32 <= b.right() + 1.0 && p.1 as f32 >= b.top() && p.3 as f32 <= b.bottom(), "{b:?} {p:?}");
+        }
+        // Same place and size on a monitor at 200%.
+        let b = text("", 2.0).bounds(0);
+        assert!((b.width() - w).abs() < 1.0 && b.left() == 50.0);
+        // Turned: the ink goes down instead of right.
+        let p = text("rotate = 90\nrotate_center = [50, 10]", 1.0).painted().unwrap();
+        assert!(p.3 - p.1 > p.2 - p.0, "{p:?}");
+    }
+
+    #[test]
+    fn text_wrapping() {
+        let (mut f, font) = (Fonts::default(), font());
+        let mut lines = |text: &str, wrap: Option<f32>, max: Option<usize>| layout(&mut f, &font, text, 16.0, wrap, max);
+        assert_eq!(lines("one two\nthree", None, None), ["one two", "three"]);
+        assert_eq!(lines("one two three", Some(60.0), None), ["one two", "three"]);
+        assert_eq!(lines("a\n\nb", Some(60.0), None), ["a", "", "b"]); // empty lines stay
+        assert_eq!(lines("one two", Some(0.0), None), ["one two"]);
+        // A word that does not fit is broken, and nothing is lost.
+        let broken = lines("abcdefghijklmnopqrstuvwxyz", Some(50.0), None);
+        assert!(broken.len() > 2 && broken.concat() == "abcdefghijklmnopqrstuvwxyz", "{broken:?}");
+        assert_eq!(lines("ab", Some(1.0), None), ["a", "b"]); // narrower than a letter
+        let cut = lines("one two three four", Some(60.0), Some(1));
+        assert!(cut.len() == 1 && cut[0].starts_with("one") && cut[0].ends_with('…'), "{cut:?}");
+        assert_eq!(lines("a\nb\nc", None, Some(2)), ["a", "b…"]);
+        assert_eq!(lines("a\nb", None, Some(2)), ["a", "b"]);
+        for l in [broken, cut].concat() {
+            assert!(f.line_width(&font, &l, 16.0) <= 50.0 + 10.0, "{l}");
+        }
+    }
+
+    #[test]
+    fn fonts_and_styles() {
+        let mut f = Fonts::default();
+        // No bold file next to it: the bold is drawn.
+        assert_eq!(f.styled(&font(), true, false), Some((font(), true)));
+        assert_eq!(f.styled(&font(), false, true), Some((font(), false)));
+        // With one, it is used.
+        let dir = std::env::temp_dir().join(format!("breezedesk-styles-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for n in ["x.ttf", "x-Bold.ttf"] {
+            std::fs::write(dir.join(n), epaint_default_fonts::UBUNTU_LIGHT).unwrap();
+        }
+        let path = |n: &str| dir.join(n).to_string_lossy().into_owned();
+        assert_eq!(f.styled(&path("x.ttf"), true, false), Some((path("x-Bold.ttf"), false)));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn images_keep_their_shape() {
+        let dir = std::env::temp_dir().join(format!("breezedesk-img-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut img = Pixmap::new(40, 20).unwrap();
+        img.fill(tiny_skia::Color::from_rgba8(255, 0, 0, 255));
+        img.save_png(dir.join("a.png")).unwrap();
+        let path = dir.join("a.png").to_string_lossy().replace('\\', "/");
+        let image = |extra: &str| Scene::new(&format!("[[element]]\ntype = 'image'\nx = 10\ny = 10\npath = '{path}'\n{extra}"), 1.0);
+        let size = |s: &Scene| (s.bounds(0).width(), s.bounds(0).height());
+        let s = image("");
+        assert_eq!((size(&s), s.at(30, 20), s.painted()), ((40.0, 20.0), RED, Some((10, 10, 49, 29))));
+        assert_eq!(size(&image("w = 80")), (80.0, 40.0));
+        assert_eq!(size(&image("h = 10")), (20.0, 10.0));
+        assert_eq!(size(&image("w = 30\nh = 30")), (30.0, 30.0));
+        assert!((126..=129).contains(&image("opacity = 0.5").at(30, 20)[3]));
+        assert_eq!(image("w = 80\nradius = 20").at(10, 10), NONE); // rounded corners
+        let missing = Scene::new("[[element]]\ntype = 'image'\nx = 0\ny = 0\npath = 'missing.png'", 1.0);
+        assert!(missing.w.states[0].bounds.is_none() && missing.painted().is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn text_fields() {
+        let mut s = Scene::new("[variables]\nv = 'abc'\n[[element]]\ntype = 'input'\nx = 10\ny = 10\nw = 80\nh = 30\nvariable = 'v'\nbackground = '#00000000'\nborder = '#FF0000'\nborder_width = 2\nfocus_color = '#0000FF'\nplaceholder = 'hint'", 1.0);
+        let stops = s.w.states[0].stops.clone();
+        assert_eq!(stops.len(), 4); // before each letter, and at the end
+        assert!(stops.windows(2).all(|p| p[0] < p[1]) && stops[0] > 10.0);
+        assert_eq!(s.at(50, 10), RED);
+        s.w.focus = Some(0);
+        s.w.caret = 3;
+        s.draw(Layer::All);
+        assert_eq!(s.at(50, 10), BLUE);
+        let caret = stops[3].round() as u32;
+    assert!((caret - 1..=caret + 1).any(|x| s.at(x, 25) == BLUE));
+        // Long text scrolls so the caret stays inside, and starts over when left.
+        s.w.set_var("v", "'a long text that does not fit in the field'", false, &s.m, &s.web).unwrap();
+        s.w.caret = 42;
+        s.draw(Layer::All);
+        let st = &s.w.states[0];
+        assert!(st.scroll > 0.0 && (10.0..90.0).contains(&st.stops[42]), "{} {}", st.scroll, st.stops[42]);
+        s.w.caret = 0;
+        s.draw(Layer::All);
+        assert_eq!(s.w.states[0].scroll, 0.0);
+        s.w.caret = 99; // past the end (a script shortened the text)
+        s.draw(Layer::All);
+        s.w.blur();
+        s.draw(Layer::All);
+        assert_eq!(s.w.states[0].scroll, 0.0);
+        // Empty: the hint is shown.
+        s.w.set_var("v", "''", false, &s.m, &s.web).unwrap();
+        s.draw(Layer::All);
+        let inside = |s: &Scene| (14..86).any(|x| (14..36).any(|y| s.at(x, y)[3] > 0));
+        assert!(inside(&s));
+    }
+
+    #[test]
+    fn calendars_mark_today() {
+        let cal = |offset: i32| Scene::new(&format!("[[element]]\ntype = 'calendar'\nx = 0\ny = 0\nw = 100\nh = 100\nsize = 6\ncolor = '#00FF00'\ntoday_color = '#FF0000'\ntoday_text = '#FF0000'\noffset = {offset}"), 1.0);
+        let red = |s: &Scene| s.pm.pixels().iter().filter(|p| p.red() > 200 && p.green() == 0).count();
+        assert!(red(&cal(0)) > 40);
+        for months in [12, -30] {
+            let s = cal(months);
+            assert!(red(&s) == 0 && s.painted().is_some(), "{months}");
+        }
+    }
+
+    #[test]
+    fn layers_split_the_visualizer() {
+        let src = "[[element]]\ntype = 'rect'\nx = 0\ny = 0\nw = 100\nh = 50\ncolor = '#FF0000'\n[[element]]\ntype = 'spectrum'\nx = 0\ny = 50\nw = 100\nh = 50\nbars = 4\ncolor = '#0000FF'";
+        let mut s = Scene::new(src, 1.0);
+        let all = s.pm.clone();
+        assert_eq!((s.at(10, 10), s.at(10, 99), s.at(10, 80)), (RED, BLUE, NONE)); // silence: a thin line
+        s.draw(Layer::Base);
+        assert_eq!((s.at(10, 10), s.at(10, 99)), (RED, NONE));
+        s.draw(Layer::Live); // over the base: the same picture
+        assert_eq!(s.pm.data(), all.data());
+    }
+
+    #[test]
+    fn animations_slide_and_end() {
+        let (now, ms) = (std::time::Instant::now(), |n| std::time::Duration::from_millis(n));
+        let mut st = ElState::default();
+        assert_eq!(animated(&mut st, 100, 50.0, now), (50.0, false)); // first frame: no slide from 0
+        assert_eq!(animated(&mut st, 100, 100.0, now), (50.0, true));
+        let (half, running) = animated(&mut st, 100, 100.0, now + ms(50));
+        assert!(running && half > 75.0 && half < 100.0, "{half}"); // fast start, slow end
+        // A new value on the way continues from where it is.
+        assert_eq!(animated(&mut st, 100, 0.0, now + ms(50)), (half, true));
+        assert_eq!(animated(&mut st, 100, 0.0, now + ms(200)), (0.0, false));
+        assert_eq!(animated(&mut st, 0, 30.0, now), (30.0, false));
+    }
+
+    #[test]
+    fn frames_know_what_they_read() {
+        let mut s = Scene::new("[variables]\na = 1\nb = 1\n[[element]]\ntype = 'text'\nx = 0\ny = 0\ntext = '{a}'", 1.0);
+        let deps = s.draw(Layer::All).unwrap();
+        assert!(deps.unchanged(&s.w.ctx(&s.m, &s.web)));
+        s.set("b", 2.0); // not shown
+        assert!(deps.unchanged(&s.w.ctx(&s.m, &s.web)));
+        s.set("a", 2.0);
+        assert!(!deps.unchanged(&s.w.ctx(&s.m, &s.web)));
+        // A Lua function may return something else each time.
+        let mut s = Scene::new("[[element]]\ntype = 'text'\nx = 0\ny = 0\ntext = \"{lua('f')}\"", 1.0);
+        assert!(s.draw(Layer::All).is_none());
+    }
+
+    /// Every widget we ship draws something, at the usual monitor scales.
+    #[test]
+    fn shipped_widgets_draw() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut dirs = vec![root.join("widgets")];
+        dirs.extend(std::fs::read_dir(root.join("gallery")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_dir()));
+        let (m, web, mut fonts, mut images) = (Metrics::new(), Web::default(), Fonts::default(), Images::default());
+        let mut n = 0;
+        for mut cfg in dirs.iter().flat_map(|d| crate::config::load_dir(d).0) {
+            cfg.data_name = None;
+            cfg.font = font();
+            let (mut w, errors) = Widget::new(cfg, &m);
+            assert!(errors.is_empty(), "{errors:?}");
+            w.update(&m, &web);
+            for scale in [1.0, 1.25, 2.0] {
+                let mut pm = Pixmap::new((w.cfg.width as f32 * scale) as u32, (w.cfg.height as f32 * scale) as u32).unwrap();
+                render(&mut w, &mut pm, &m, &web, &mut fonts, &mut images, scale, Layer::All);
+                assert!(pm.pixels().iter().any(|p| p.alpha() > 0), "{} is empty", w.cfg.name);
+            }
+            n += 1;
+        }
+        assert!(n >= 16, "{n}");
+    }
+}

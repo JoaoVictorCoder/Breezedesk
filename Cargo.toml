@@ -78,6 +78,11 @@ windows = { version = "0.57", features = [
     "Win32_System_Ole",
 ] }
 
+[dev-dependencies]
+# A fixed font for the text tests, whatever the machine has installed (the
+# editor already uses this crate; it is not in the app).
+epaint_default_fonts = "0.37"
+
 [build-dependencies]
 winresource = "0.1"
 

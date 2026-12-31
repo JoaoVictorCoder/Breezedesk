@@ -109,4 +109,31 @@ mod tests {
         assert!(parse("!nope").is_err());
         assert!(parse("!media:dance").is_err());
     }
+
+    #[test]
+    fn every_command() {
+        use MediaKey::*;
+        let key = |s: &str| match parse(s) {
+            Ok(Action::Key(k)) => k,
+            other => panic!("{s}: {other:?}"),
+        };
+        for (s, k) in [("play", PlayPause), ("pause", PlayPause), ("playpause", PlayPause), ("previous", Prev), ("prev", Prev), ("stop", Stop)] {
+            assert_eq!(key(&format!("!media:{s}")), k);
+        }
+        assert_eq!([key("!volume:up"), key("!volume:down"), key("!volume:mute")], [VolumeUp, VolumeDown, Mute]);
+        for (s, a) in [("!exit", Action::Exit), ("!quit", Action::Exit), ("!hide", Action::Hide), ("!show", Action::Show), ("!toggle", Action::Toggle), (" !REFRESH ", Action::Refresh)] {
+            assert_eq!(parse(s), Ok(a), "{s}");
+        }
+    }
+
+    #[test]
+    fn mistakes_are_reported() {
+        for s in ["", "   ", "!set:page", "!save:x", "!lua:", "!volume:louder", "\"C:\\app.exe --x"] {
+            assert!(parse(s).is_err(), "{s:?}");
+        }
+        // Only the first "=" splits: comparisons are fine in the expression.
+        assert_eq!(parse("!set:on=on == 1"), Ok(Action::Set("on".into(), "on == 1".into(), false)));
+        // Quoted, without arguments.
+        assert_eq!(parse("\"C:\\my app.exe\""), Ok(Action::Open { target: "C:\\my app.exe".into(), args: None }));
+    }
 }

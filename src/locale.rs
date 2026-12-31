@@ -55,4 +55,13 @@ mod tests {
         let d = chrono::NaiveDate::from_ymd_opt(2026, 11, 16).unwrap();
         assert_eq!(d.format_localized("%A, %B", Locale::pt_BR).to_string(), "segunda, novembro");
     }
+
+    #[test]
+    fn unknown_names_fall_back() {
+        assert_eq!(parse("pt_BR@euro"), Some(Locale::pt_BR));
+        assert_eq!(parse("xx-YY"), None);
+        assert_eq!(get("de-DE"), Locale::de_DE);
+        assert_eq!(get("xx-YY"), system());
+        assert_eq!(get(""), system());
+    }
 }

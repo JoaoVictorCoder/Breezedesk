@@ -146,4 +146,28 @@ mod tests {
         assert_eq!(s.get("v"), Some(&json!("ok")));
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    #[test]
+    fn unchanged_values_are_not_written() {
+        let mut s = Store::default();
+        s.set("a", Json::Null).unwrap(); // forgetting what was never kept
+        assert!(!s.dirty && s.written.is_none());
+        s.set("a", json!(1)).unwrap();
+        let t = s.written;
+        s.set("a", json!(1)).unwrap();
+        assert!(t.is_some() && s.written == t);
+        // A new value that does not fit leaves nothing behind.
+        assert!(s.set("big", json!("x".repeat(MAX_BYTES))).is_err());
+        assert_eq!(s.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["a"]);
+    }
+
+    #[test]
+    fn only_objects_are_loaded() {
+        let dir = std::env::temp_dir().join(format!("breezedesk-store-list-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(DIR)).unwrap();
+        std::fs::write(dir.join(DIR).join("w.json"), "[1, 2]").unwrap();
+        assert_eq!(Store::open(&dir, "w").iter().count(), 0);
+        assert!(dir.join(DIR).join("w.json.bad").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

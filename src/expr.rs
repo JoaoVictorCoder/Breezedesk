@@ -193,7 +193,12 @@ fn builtin(name: &str, a: &[Value]) -> Option<Value> {
         "abs" => Value::Num(n(0).abs(), d0),
         "min" => a.iter().min_by(|x, y| x.num().total_cmp(&y.num())).cloned().unwrap_or(Value::Null),
         "max" => a.iter().max_by(|x, y| x.num().total_cmp(&y.num())).cloned().unwrap_or(Value::Null),
-        "clamp" => Value::Num(n(0).clamp(n(1), n(2).max(n(1))), d0),
+        "clamp" => {
+            // Not f64::clamp: it panics when a limit is not a number.
+            let (v, lo) = (n(0), n(1));
+            let hi = if n(2) < lo { lo } else { n(2) };
+            Value::Num(if v < lo { lo } else if v > hi { hi } else { v }, d0)
+        }
         "num" => Value::Num(n(0), d0),
         "is_null" => Value::bool(matches!(a.first(), Some(Value::Null) | None)),
         "default" => match a.first() {
@@ -212,7 +217,7 @@ fn builtin(name: &str, a: &[Value]) -> Option<Value> {
                 Value::Str(text)
             }
         }
-        "pad" => Value::Str(format!("{:0>width$}", s(0), width = n(1).max(0.0) as usize)),
+        "pad" => Value::Str(format!("{:0>width$}", s(0), width = n(1).clamp(0.0, 1000.0) as usize)),
         "fmt_bytes" => Value::Str(fmt_bytes(n(0))),
         "fmt_time" => {
             let t = n(0).max(0.0) as u64;
@@ -624,5 +629,103 @@ mod tests {
         assert!(Template::parse("plain").unwrap().is_static());
         assert!(Template::parse("{cpu +}").is_err());
         assert_eq!(Template::parse("open {").unwrap().render(&env()), "open {");
+    }
+
+    #[test]
+    fn precedence_and_grouping() {
+        assert_eq!(ev("1 + 2 * 3 == 7 && 2 < 3"), "1");
+        assert_eq!(ev("10 - 4 - 3"), "3"); // left to right
+        assert_eq!(ev("0 || 1 && 0"), "0");
+        assert_eq!(ev("not 0 and !0"), "1");
+        assert_eq!(ev("1 ? 0 ? 'a' : 'b' : 'c'"), "b");
+        assert_eq!(ev("0 ? 'a' : 0 ? 'b' : 'c'"), "c");
+        assert_eq!(ev("--5"), "5");
+    }
+
+    #[test]
+    fn values_and_comparisons() {
+        // `and`/`or` give one of the values, not 1/0.
+        assert_eq!(ev("missing or 'none'"), "none");
+        assert_eq!(ev("name and cpu"), "42");
+        // Text that looks like a number compares as a number with numbers.
+        assert_eq!(ev("'10' > 9"), "1");
+        assert_eq!(ev("'10' > '9'"), "0");
+        assert_eq!(ev("'5' == 5"), "1");
+        assert_eq!(ev("missing == 0"), "1");
+        assert_eq!(ev("is_null(missing)"), "1");
+        assert_eq!(ev("is_null(0)"), "0");
+        // Results that are not numbers never show "inf" or "NaN".
+        assert_eq!(ev("1 / 0"), "-");
+        assert_eq!(ev("0 / 0 ? 'yes' : 'no'"), "no");
+        // The most precise operand decides the decimals.
+        assert_eq!(ev("1 + 0.25"), "1.25");
+        assert_eq!(ev("unknown_function(1)"), "");
+    }
+
+    #[test]
+    fn functions() {
+        for (s, want) in [
+            ("floor(2.7)", "2"),
+            ("ceil(2.1)", "3"),
+            ("abs(-2.5)", "2.5"),
+            ("min(3, 1, 2)", "1"),
+            ("clamp(15, 0, 10)", "10"),
+            ("clamp(-5, 0, 10)", "0"),
+            ("clamp(5, 10, 0)", "10"),
+            ("num('12') + 1", "13"),
+            ("str(5) + 5", "55"),
+            ("lower('ÁB')", "áb"),
+            ("len('pão')", "3"),
+            ("trunc('abc', 3)", "abc"),
+            ("pad(7, 2)", "07"),
+            ("pad(123, 2)", "123"),
+            ("fmt_time(3725)", "1:02:05"),
+            ("fmt_time(-5)", "0:00"),
+            ("fmt_bytes(512)", "512 B"),
+            ("fmt_bytes(1536)", "1.5 KB"),
+            ("fmt_bytes(200 * 1024 * 1024)", "200 MB"),
+            ("if(0, 'a')", ""),
+            ("min()", ""),
+        ] {
+            assert_eq!(ev(s), want, "{s}");
+        }
+    }
+
+    /// A panic closes the whole app (`panic = "abort"`), so no expression in a
+    /// widget file may cause one.
+    #[test]
+    fn strange_arguments_do_not_panic() {
+        assert_eq!(ev("clamp(5, 0 / 0, 10)"), "5");
+        assert_eq!(ev("clamp(5, 0, 0 / 0)"), "5");
+        assert_eq!(ev("clamp(5, 'nan', 'nan')"), "5");
+        assert!(ev("pad(1, 1000000000)").len() <= 1000);
+        for f in ["round", "floor", "clamp", "trunc", "pad", "fmt_time", "fmt_bytes", "min", "max", "len", "default"] {
+            for a in ["", "1", "1 / 0", "0 / 0, 0 / 0, 0 / 0", "-1 / 0, 1 / 0, -1 / 0", "'é', -1", "missing, missing"] {
+                ev(&format!("{f}({a})"));
+            }
+        }
+    }
+
+    #[test]
+    fn syntax_errors() {
+        for s in ["", "1 +", "(1", "1)", "f(1", "f(1,", "a ? b", "'open", "1 2", "1..2", "#", "* 2"] {
+            assert!(parse(s).is_err(), "{s:?}");
+        }
+        assert_eq!(ev(r"'it\'s'"), "it's");
+    }
+
+    #[test]
+    fn names_used() {
+        let mut names = Vec::new();
+        Template::parse("{cpu > 1 ? round(ram, 1) : -gpu} {disk:C:}").unwrap().names(&mut |n| names.push(n.to_string()));
+        assert_eq!(names, ["cpu", "round", "ram", "gpu", "disk"]);
+    }
+
+    #[test]
+    fn a_single_expression_keeps_its_type() {
+        let v = |s: &str| Template::parse(s).unwrap().value(&env());
+        assert_eq!(v("{cpu}"), Value::Num(42.4, 0));
+        assert_eq!(v("{cpu}%"), Value::Str("42%".into()));
+        assert_eq!(v("{missing}"), Value::Null);
     }
 }

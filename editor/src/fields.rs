@@ -342,6 +342,7 @@ pub fn starter_value(key: &str, kind: Kind) -> Value {
             "url" => "https://".into(),
             "name" => "data".into(),
             "variable" => "note".into(),
+            _ if kind == Kind::Template => "".into(),
             _ => 0i64.into(),
         },
     }
@@ -403,4 +404,95 @@ pub const ACTIONS: &[(&str, &str, &str)] = &[
 /// Friendly name of a preset value, if it is one.
 pub fn preset_label(list: &'static [(&'static str, &'static str, &'static str)], v: &str) -> Option<&'static str> {
     list.iter().find(|(k, _, _)| *k == v).map(|(_, pt, en)| t(pt, en))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TYPES: [&str; 9] = ["text", "rect", "bar", "graph", "ring", "image", "spectrum", "input", "calendar"];
+
+    /// Every place and key the editor lists.
+    fn all() -> Vec<(Ctx<'static>, &'static str)> {
+        let list = |c: Ctx<'static>, keys: &[&'static str]| keys.iter().map(|k| (c, *k)).collect::<Vec<_>>();
+        let mut v = [list(Ctx::Widget, WIDGET_KEYS), list(Ctx::Background, BACKGROUND_KEYS), list(Ctx::Web, WEB_KEYS)].concat();
+        for t in TYPES {
+            v.extend(list(Ctx::Element(t), type_keys(t)));
+            v.extend(list(Ctx::Element(t), COMMON_KEYS));
+        }
+        v
+    }
+
+    #[test]
+    fn every_key_has_a_name_in_both_languages() {
+        let _lang = crate::i18n::test_lock();
+        for lang in ["pt", "en"] {
+            crate::i18n::set(lang);
+            for (ctx, key) in all() {
+                let f = info(ctx, key).unwrap_or_else(|| panic!("{ctx:?} {key} has no entry"));
+                assert!(!f.label.is_empty(), "{ctx:?} {key}");
+            }
+        }
+        assert!(info(Ctx::Widget, "nope").is_none() && info(Ctx::Element("rect"), "text").is_none());
+    }
+
+    /// A default the control cannot show would be written wrong to the file.
+    #[test]
+    fn defaults_fit_their_controls() {
+        for (ctx, key) in all() {
+            let kind = info(ctx, key).unwrap().kind;
+            for v in [engine_default(ctx, key), Some(starter_value(key, kind))].into_iter().flatten() {
+                let number = v.is_integer() || v.is_float();
+                let ok = match kind {
+                    Kind::Bool => v.is_bool(),
+                    Kind::Int | Kind::Float | Kind::Opacity255 | Kind::Opacity1 | Kind::Millis => number,
+                    Kind::Color => v.as_str().is_some_and(|s| crate::controls::parse_color(s).is_some()),
+                    Kind::Choice(c) => c.iter().any(|(k, _, _)| Some(*k) == v.as_str()),
+                    Kind::Data | Kind::Expr => number || v.is_str(),
+                    Kind::Template | Kind::Action | Kind::File(_) | Kind::Font => v.is_str(),
+                    Kind::Plain => true,
+                };
+                assert!(ok, "{ctx:?} {key}: {v} for {kind:?}");
+            }
+        }
+    }
+
+    /// The widgets we ship use only settings the editor shows with a name.
+    #[test]
+    fn shipped_widgets_are_fully_known() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut dirs = vec![root.join("widgets")];
+        dirs.extend(std::fs::read_dir(root.join("gallery")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_dir()));
+        let mut n = 0;
+        for p in dirs.iter().flat_map(|d| std::fs::read_dir(d).unwrap()).map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "toml")) {
+            let doc: toml_edit::DocumentMut = std::fs::read_to_string(&p).unwrap().parse().unwrap();
+            let check = |ctx: Ctx, t: &toml_edit::Table| {
+                for (k, _) in t.iter().filter(|(_, i)| i.is_value()) {
+                    assert!(k == "type" || info(ctx, k).is_some() || ["source", "max_width"].contains(&k), "{}: {ctx:?} {k}", p.display());
+                }
+            };
+            check(Ctx::Widget, doc.as_table());
+            if let Some(t) = doc.get("background").and_then(|i| i.as_table()) {
+                check(Ctx::Background, t);
+            }
+            for t in doc.get("web").and_then(|i| i.as_array_of_tables()).into_iter().flatten() {
+                check(Ctx::Web, t);
+            }
+            for t in doc.get("element").and_then(|i| i.as_array_of_tables()).into_iter().flatten() {
+                check(Ctx::Element(t["type"].as_str().unwrap()), t);
+            }
+            n += 1;
+        }
+        assert!(n >= 16, "{n}");
+    }
+
+    #[test]
+    fn presets_have_labels() {
+        let _lang = crate::i18n::test_lock();
+        crate::i18n::set("en");
+        assert_eq!(preset_label(DATA, "cpu"), Some("CPU usage (%)"));
+        crate::i18n::set("pt");
+        assert_eq!(preset_label(DATA, "cpu"), Some("Uso da CPU (%)"));
+        assert_eq!(preset_label(ACTIONS, "nope"), None);
+    }
 }

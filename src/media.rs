@@ -312,8 +312,9 @@ mod imp {
         let mut out = Vec::with_capacity(b.len());
         let mut i = 0;
         while i < b.len() {
-            if b[i] == b'%' && i + 2 < b.len() {
-                if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+            if b[i] == b'%' {
+                // `get`: the two bytes may be half of a character.
+                if let Some(v) = s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok()) {
                     out.push(v);
                     i += 3;
                     continue;
@@ -333,6 +334,40 @@ mod imp {
         }
         Ok(())
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use zbus::zvariant::Value;
+
+        #[test]
+        fn cover_paths() {
+            assert_eq!(percent_decode("/a%20b/%C3%A9.png"), "/a b/é.png");
+            assert_eq!(percent_decode("/plain"), "/plain");
+            // A player that does not escape its paths must not break anything.
+            assert_eq!(percent_decode("/100%"), "/100%");
+            assert_eq!(percent_decode("/100%2"), "/100%2");
+            assert_eq!(percent_decode("/50%zz"), "/50%zz");
+            assert_eq!(percent_decode("/1%aé/%é"), "/1%aé/%é");
+            assert!(read_cover("ftp://x/y.png").is_none());
+            assert!(read_cover("file:///does/not/exist.png").is_none());
+        }
+
+        #[test]
+        fn metadata() {
+            let v = |v: Value| OwnedValue::try_from(v).unwrap();
+            let m = HashMap::from([
+                ("title".to_string(), v("Song".into())),
+                ("artist".to_string(), v(vec!["A", "B"].into())),
+                ("i".to_string(), v(2_500_000i64.into())),
+                ("u".to_string(), v(1_000_000u64.into())),
+                ("f".to_string(), v(500_000f64.into())),
+            ]);
+            assert_eq!((text(&m, "title"), text(&m, "artist"), text(&m, "none"), text(&m, "i")), ("Song".into(), "A, B".into(), "".into(), "".into()));
+            assert_eq!((micros(&m, "i"), micros(&m, "u"), micros(&m, "f")), (Some(2.5), Some(1.0), Some(0.5)));
+            assert_eq!((micros(&m, "title"), micros(&m, "none")), (None, None));
+        }
+    }
 }
 
 /// Media keys on Linux: the command goes straight to the player.
@@ -340,5 +375,40 @@ mod imp {
 pub fn player_command(method: &str) {
     if let Err(e) = imp::command(method) {
         crate::log::log(format!("media: {method}: {e}"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn playing(position: f64, duration: f64, playing: bool, ago: u64) -> MediaInfo {
+        let m = Media::default();
+        let mut s = m.shared.lock().unwrap();
+        s.info = MediaInfo { active: true, playing, position, duration, ..Default::default() };
+        s.sampled = Instant::now().checked_sub(std::time::Duration::from_secs(ago));
+        drop(s);
+        m.info()
+    }
+
+    #[test]
+    fn position_moves_only_while_playing() {
+        let p = playing(10.0, 100.0, true, 5).position;
+        assert!((15.0..16.0).contains(&p), "{p}");
+        assert_eq!(playing(10.0, 100.0, false, 5).position, 10.0);
+        assert_eq!(playing(98.0, 100.0, true, 5).position, 100.0); // never past the end
+        assert!(playing(98.0, 0.0, true, 5).position >= 103.0); // a stream has no end
+    }
+
+    #[test]
+    fn images() {
+        let mut png = Vec::new();
+        let img = image::RgbaImage::from_raw(2, 1, vec![255, 0, 0, 255, 200, 100, 0, 128]).unwrap();
+        img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let pm = decode_image(&png).unwrap();
+        assert_eq!((pm.width(), pm.height()), (2, 1));
+        assert_eq!(pm.data(), [255, 0, 0, 255, 100, 50, 0, 128]); // premultiplied
+        assert!(decode_image(b"not an image").is_none());
+        assert!(decode_image(&[]).is_none());
     }
 }

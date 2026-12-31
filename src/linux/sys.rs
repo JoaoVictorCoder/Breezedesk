@@ -297,4 +297,21 @@ mod tests {
         assert!(windows_alias("calc.exe").is_some());
         assert!(windows_alias("firefox").is_none());
     }
+
+    #[test]
+    fn settings_files() {
+        let s: Settings = toml::from_str("lock_positions = true").unwrap(); // from an older version
+        assert!(s.auto_update && s.lock_positions);
+        let s: Settings = toml::from_str(&toml::to_string(&Settings { auto_update: false, lock_positions: false }).unwrap()).unwrap();
+        assert!(!s.auto_update && !s.lock_positions);
+    }
+
+    #[test]
+    fn programs() {
+        assert!(in_path("sh").is_some() && in_path("/bin/sh").is_some());
+        assert!(in_path("no-such-program").is_none() && in_path("/bin").is_none());
+        assert_eq!(split_args("  a   b "), ["a", "b"]);
+        assert!(split_args("").is_empty());
+        assert_eq!(split_args("--x='a b'c"), ["--x=a bc"]);
+    }
 }

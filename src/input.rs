@@ -190,4 +190,48 @@ mod tests {
         assert!(w.focus_at(10.0, 35.0));
         assert_eq!(w.focus, None);
     }
+
+    #[test]
+    fn words() {
+        let c: Vec<char> = "um  dois três".chars().collect();
+        assert_eq!([word_left(&c, 13), word_left(&c, 9), word_left(&c, 8), word_left(&c, 4), word_left(&c, 0)], [9, 4, 4, 0, 0]);
+        assert_eq!([word_right(&c, 0), word_right(&c, 2), word_right(&c, 9), word_right(&c, 13)], [2, 8, 13, 13]);
+    }
+
+    #[test]
+    fn caret_mouse_and_pasting() {
+        let cfg = toml::from_str("name = 't'\nwidth = 100\nheight = 30\n[[element]]\ntype = 'input'\nvariable = 'v'\nx = 0\ny = 0\nw = 100\nh = 30").unwrap();
+        let (m, web) = (Metrics::new(), Web::default());
+        let (mut w, _) = Widget::new(cfg, &m);
+        assert!(w.has_inputs());
+        w.states[0].bounds = tiny_skia::Rect::from_xywh(0.0, 0.0, 100.0, 30.0);
+        w.focus_at(5.0, 5.0);
+        let text = |w: &Widget| w.ctx(&m, &web).var("v").unwrap_or(Value::Null).to_string();
+        // Pasted text becomes one line, without control characters.
+        w.key(Key::Text("a\r\nb\tc\u{7}\n\n".into()), &m, &web);
+        assert_eq!(text(&w), "a b c");
+        // The caret stops at both ends.
+        w.key(Key::Right(false), &m, &web);
+        assert_eq!(w.caret, 5);
+        w.key(Key::Left(true), &m, &web);
+        assert_eq!(w.caret, 4);
+        w.key(Key::Delete(true), &m, &web);
+        assert_eq!(text(&w), "a b ");
+        w.key(Key::Home, &m, &web);
+        w.key(Key::Left(false), &m, &web);
+        w.key(Key::Backspace(false), &m, &web);
+        assert_eq!((w.caret, text(&w).as_str()), (0, "a b "));
+        w.key(Key::End, &m, &web);
+        assert_eq!(w.caret, 4);
+        // A click puts the caret at the nearest boundary between characters.
+        w.states[0].stops = vec![5.0, 15.0, 20.0, 30.0, 35.0];
+        w.focus_at(17.0, 5.0);
+        assert_eq!(w.caret, 1);
+        w.focus_at(90.0, 5.0);
+        assert_eq!(w.caret, 4);
+        // A field that disappears while typing loses the focus.
+        w.states[0].bounds = None;
+        assert_eq!(w.key(Key::Text("x".into()), &m, &web), None);
+        assert_eq!((w.focus, text(&w).as_str()), (None, "a b "));
+    }
 }

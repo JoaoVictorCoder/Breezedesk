@@ -63,9 +63,8 @@ Linux, to control the running Breezedesk (also handy as keyboard shortcuts):
   --editor  --gallery  --folder  --check-update  --status  --quit
 ";
 
-fn args() -> Args {
+fn parse_args(mut it: impl Iterator<Item = String>) -> Args {
     let mut a = Args { dir: None, preview: false, package: None, command: None };
-    let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--preview" => a.preview = true,
@@ -273,7 +272,7 @@ fn breezedesk_running() -> bool {
 }
 
 fn main() {
-    let a = args();
+    let a = parse_args(std::env::args().skip(1));
     #[cfg(target_os = "linux")]
     if let Some(cmd) = &a.command {
         match linux::command(cmd) {
@@ -303,4 +302,51 @@ fn main() {
     linux::run(dir);
     #[cfg(not(any(windows, target_os = "linux")))]
     eprintln!("Widgets only run on Windows and Linux. Use --preview to render PNGs.");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(s: &str) -> Args {
+        parse_args(s.split_whitespace().map(str::to_string))
+    }
+
+    #[test]
+    fn command_line() {
+        let a = args("");
+        assert!(a.dir.is_none() && a.package.is_none() && a.command.is_none() && !a.preview);
+        let a = args("my-widgets --preview");
+        assert!(a.preview && a.dir == Some("my-widgets".into()));
+        // A package given alone is installed, not taken for the widgets folder.
+        assert_eq!(args("x.breeze").package, Some("x.breeze".into()));
+        assert_eq!(args("--install-package y.zip").package, Some("y.zip".into()));
+        assert!(args("--unknown").dir.is_none());
+        assert_eq!(args("--toggle-widget clock").command.as_deref(), Some("toggle:clock"));
+    }
+
+    /// Every command in the help text is understood here and by the running app.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn help_lists_real_commands() {
+        let text = HELP.split("Linux, to control").nth(1).unwrap();
+        let flags: Vec<&str> = text.split_whitespace().filter(|w| w.starts_with("--")).collect();
+        assert!(flags.contains(&"--gallery") && flags.len() > 8, "{flags:?}");
+        for f in flags {
+            let cmd = args(&format!("{f} clock")).command.unwrap_or_else(|| panic!("{f} is not accepted"));
+            assert!(linux::understands(&cmd), "{cmd}");
+        }
+    }
+
+    #[test]
+    fn examples_are_never_overwritten() {
+        let d = std::env::temp_dir().join(format!("breezedesk-examples-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        assert_eq!(install_examples(&d), config::EXAMPLES.len());
+        std::fs::write(d.join("clock.toml"), "mine").unwrap();
+        std::fs::remove_file(d.join("todo.lua")).unwrap();
+        assert_eq!(install_examples(&d), 1);
+        assert_eq!(std::fs::read_to_string(d.join("clock.toml")).unwrap(), "mine");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 }

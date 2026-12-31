@@ -385,4 +385,18 @@ mod tests {
         assert_eq!(bands.len(), 16);
         assert!(bands.iter().cloned().fold(0.0, f32::max) > 0.8);
     }
+
+    #[test]
+    fn silence_and_volume() {
+        assert_eq!(bands_from(&[], 48_000.0, 4), [0.0; 4]);
+        assert_eq!(bands_from(&[1.0; 16], 0.0, 3), [0.0; 3]);
+        assert!(bands_from(&[1.0; 16], 48_000.0, 0).is_empty());
+        let mut mags = Vec::new();
+        assert_eq!(analyze(&[0.0; FFT_SIZE], &mut mags), 0.0);
+        assert!(mags.iter().all(|m| *m == 0.0));
+        assert_eq!(analyze(&[1.0; FFT_SIZE], &mut mags), 100.0); // never above 100
+        let loud = mags[0];
+        analyze(&[0.0; FFT_SIZE], &mut mags);
+        assert!(mags[0] < loud && mags[0] > 0.0, "bars fall smoothly");
+    }
 }

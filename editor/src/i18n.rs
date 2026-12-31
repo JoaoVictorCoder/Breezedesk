@@ -6,6 +6,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 static PT: AtomicBool = AtomicBool::new(false);
 
+/// Tests that depend on the language run one at a time (it is global).
+#[cfg(test)]
+pub fn test_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// `pt` when the editor is in Portuguese, `en` otherwise.
 pub fn t(pt: &'static str, en: &'static str) -> &'static str {
     if is_pt() { pt } else { en }
