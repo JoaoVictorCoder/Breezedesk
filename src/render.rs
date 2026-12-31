@@ -1262,7 +1262,7 @@ mod tests {
     /// Every widget we ship draws something, at the usual monitor scales.
     #[test]
     fn shipped_widgets_draw() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
         let mut dirs = vec![root.join("widgets")];
         dirs.extend(std::fs::read_dir(root.join("gallery")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_dir()));
         let (m, web, mut fonts, mut images) = (Metrics::new(), Web::default(), Fonts::default(), Images::default());

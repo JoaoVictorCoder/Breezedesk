@@ -327,7 +327,7 @@ mod tests {
         assert!(errors.is_empty(), "{errors:?}");
         let (mut fonts, mut images) = (Fonts::default(), Images::default());
         let mut c = Canvas::new(100, 20).unwrap();
-        let mut set = |w: &mut Widget, v: f64| w.overrides.insert("n".into(), Var::V(crate::expr::Value::Num(v, 0)));
+        let set = |w: &mut Widget, v: f64| w.overrides.insert("n".into(), Var::V(crate::expr::Value::Num(v, 0)));
         set(&mut w, 0.0);
         let start = Instant::now();
         while start.elapsed().as_millis() < 300 {

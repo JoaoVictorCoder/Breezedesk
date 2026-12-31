@@ -1,18 +1,20 @@
 [package]
 name = "breezedesk-editor"
-version = "0.11.0"
+version = "0.12.0"
 edition = "2021"
 license = "MIT"
 description = "Visual editor for Breezedesk widgets"
 build = "build.rs"
 
 [dependencies]
+# Draws the live preview with the same code as the app.
+breezedesk-engine = { path = "../engine" }
+tiny-skia = { version = "0.11", default-features = false }
 # OpenGL (glow) instead of the default wgpu: a much smaller executable.
 eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "clipboard", "links", "accesskit", "x11", "wayland"] }
 serde_json = "1"
 toml_edit = "0.22"
 toml = "0.8"
-zip = { version = "9", default-features = false, features = ["deflate"] }
 rfd = "0.18"
 
 [target.'cfg(windows)'.dependencies]

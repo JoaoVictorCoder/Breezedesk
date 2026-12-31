@@ -658,7 +658,7 @@ mod tests {
     #[test]
     fn gallery_works() {
         use crate::expr::Env;
-        let gallery = Path::new(env!("CARGO_MANIFEST_DIR")).join("gallery");
+        let gallery = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/..")).join("gallery");
         let (m, web) = (crate::metrics::Metrics::new(), crate::web::Web::default());
         let mut seen = Vec::new();
         for folder in std::fs::read_dir(&gallery).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_dir()) {
