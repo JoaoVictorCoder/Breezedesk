@@ -167,11 +167,24 @@ mod control {
     }
 }
 
-fn open_external(path: &Path) {
+/// Opens a file, a folder or a web address.
+fn open_external(path: impl AsRef<std::ffi::OsStr>) {
     #[cfg(windows)]
-    let _ = std::process::Command::new("explorer").arg(path).spawn();
+    let _ = std::process::Command::new("explorer").arg(path.as_ref()).spawn();
     #[cfg(not(windows))]
-    let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+    let _ = std::process::Command::new("xdg-open").arg(path.as_ref()).spawn();
+}
+
+/// Opens the website's widget gallery. Returns true if clicked.
+fn gallery_button(ui: &mut egui::Ui) -> bool {
+    let clicked = ui
+        .button(t("Baixar mais widgets...", "Get more widgets..."))
+        .on_hover_text(t("Abre a galeria no navegador. Baixe um widget e dê dois cliques no arquivo para instalar.", "Opens the gallery in your browser. Download a widget and double-click the file to install it."))
+        .clicked();
+    if clicked {
+        open_external(package::GALLERY_URL);
+    }
+    clicked
 }
 
 /// Moves a deleted widget to `.deleted` in the widgets folder instead of
@@ -890,9 +903,12 @@ impl Editor {
                         }
                     });
                     ui.add_space(6.0);
-                    if ui.button(t("Cancelar", "Cancel")).clicked() {
-                        close = true;
-                    }
+                    ui.horizontal(|ui| {
+                        if ui.button(t("Cancelar", "Cancel")).clicked() {
+                            close = true;
+                        }
+                        close |= gallery_button(ui);
+                    });
                 });
                 if let Some((id, title)) = pick {
                     let name = if self.new_name.trim().is_empty() { title.to_string() } else { self.new_name.trim().to_string() };
@@ -975,6 +991,9 @@ impl Editor {
                     if ui.button(t("Instalar pacote (.breeze)...", "Install package (.breeze)...")).clicked() {
                         ui.close();
                         self.install_package();
+                    }
+                    if gallery_button(ui) {
+                        ui.close();
                     }
                     ui.separator();
                     if ui
@@ -1081,6 +1100,8 @@ impl Editor {
                 if ui.add(egui::Button::new(RichText::new(t("+ Novo widget", "+ New widget")).size(18.0)).min_size(egui::vec2(200.0, 40.0))).clicked() {
                     self.dialog = Dialog::NewWidget;
                 }
+                ui.add_space(6.0);
+                gallery_button(ui);
             });
             return;
         };
