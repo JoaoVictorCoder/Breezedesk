@@ -62,7 +62,7 @@ pub fn cleanup() {
     let _ = std::fs::remove_file(socket_path());
 }
 
-pub const COMMANDS: &str = "show, activate, hide, toggle, toggle:<widget>, reload, lock, editor, folder, examples, log, autostart, auto-update, check-update, update, status, quit";
+pub const COMMANDS: &str = "show, activate, hide, toggle, toggle:<widget>, reload, lock, editor, gallery, folder, examples, log, autostart, auto-update, check-update, update, status, quit";
 
 fn parse(line: &str) -> Option<Cmd> {
     let (name, arg) = line.split_once(':').map_or((line, ""), |(a, b)| (a, b));
@@ -75,6 +75,7 @@ fn parse(line: &str) -> Option<Cmd> {
         ("reload", _) => Cmd::Reload,
         ("lock", _) => Cmd::Lock,
         ("editor", _) => Cmd::Editor,
+        ("gallery", _) => Cmd::Gallery,
         ("folder", _) => Cmd::OpenFolder,
         ("examples", _) => Cmd::Examples,
         ("log", _) => Cmd::OpenLog,
