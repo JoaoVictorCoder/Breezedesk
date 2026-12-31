@@ -2,35 +2,17 @@
 // Elsewhere (macOS...) only `--preview` exists, so the interactive parts are unused there.
 #![cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 
-mod actions;
-mod audio;
-mod config;
-mod desk;
-mod expr;
-mod input;
-mod locale;
-mod lhm;
-mod log;
-mod media;
-mod metrics;
-mod package;
-mod ping;
-mod probe;
-mod render;
-mod script;
-mod snap;
-mod store;
-mod sysfont;
 #[cfg(windows)]
 mod tray;
 mod update;
-mod web;
-mod widget;
 #[cfg(windows)]
 mod win;
 #[cfg(target_os = "linux")]
 mod linux;
 
+// Imported here so the window code can call them `crate::config` and so on.
+#[allow(unused_imports)]
+use breezedesk_engine::{actions, audio, config, desk, expr, input, locale, log, media, metrics, package, render, snap, sysfont, web, widget};
 use std::path::{Path, PathBuf};
 
 fn exe_dir() -> PathBuf {

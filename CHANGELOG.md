@@ -3,6 +3,14 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Changed
+- **Breezedesk Editor was redesigned for people who never edited a widget**:
+  - The widget is in the middle of the window, live, drawn by the same code as on the desktop. Click a part to select it, drag it to move it, pull a corner to resize it. It snaps to the edges and centers of the others (hold Alt to place it freely).
+  - The side shows only what matters for the selected part, with color swatches, sliders and names instead of code ("Time (14:30)"). Everything else is still there, under *More options*.
+  - *New widget* and *Add* show a picture of each choice.
+  - One-click background styles: dark, light, glass or none. Texts change color with them to stay readable.
+  - Arrow keys move the selected part (Shift: 10 pixels), Delete removes it, Ctrl+D duplicates it.
+  - Auto-save waits while something is incomplete, so the widget does not break on the desktop.
 
 ## [0.11.0] - 2026-12-31
 ### Added

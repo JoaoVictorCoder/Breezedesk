@@ -249,6 +249,61 @@ pub fn new_element(ty: &str, y: i64, width: i64) -> Table {
     tb
 }
 
+/// A small widget with one element, for its picture in "Add".
+pub fn element_sample(ty: &str) -> String {
+    let mut doc: toml_edit::DocumentMut = "name = \"sample\"\nwidth = 200\nheight = 100\n".parse().unwrap_or_default();
+    let mut list = toml_edit::ArrayOfTables::new();
+    let mut add = |f: &dyn Fn(&mut Table)| {
+        let mut el = new_element(ty, 40, 200);
+        f(&mut el);
+        list.push(el);
+    };
+    match ty {
+        "bar" => add(&|e| e["value"] = value(65i64)),
+        "graph" => add(&|e| {
+            e["y"] = value(20i64);
+            e["h"] = value(60i64);
+            e["value"] = value(50i64);
+        }),
+        "ring" => add(&|e| {
+            e["x"] = value(100i64);
+            e["y"] = value(50i64);
+            e["value"] = value(65i64);
+        }),
+        "rect" => add(&|e| {
+            e["y"] = value(25i64);
+            e["h"] = value(50i64);
+            e["radius"] = value(10i64);
+            e["color"] = value("#A78BFA");
+        }),
+        "calendar" => add(&|e| {
+            for (k, v) in [("x", 20i64), ("y", 2), ("w", 160), ("h", 96), ("size", 9)] {
+                e[k] = value(v);
+            }
+        }),
+        "input" => add(&|e| e["y"] = value(34i64)),
+        // Nothing to show without a file or sound: drawn with other elements.
+        "image" | "spectrum" => {
+            let shapes: &[[i64; 5]] = if ty == "image" {
+                &[[60, 14, 80, 72, 10], [72, 26, 16, 16, 8], [72, 58, 56, 16, 6]]
+            } else {
+                &[[20, 60, 12, 30, 2], [38, 40, 12, 50, 2], [56, 22, 12, 68, 2], [74, 48, 12, 42, 2], [92, 34, 12, 56, 2], [110, 14, 12, 76, 2], [128, 44, 12, 46, 2], [146, 58, 12, 32, 2], [164, 72, 12, 18, 2]]
+            };
+            for (i, s) in shapes.iter().enumerate() {
+                let mut el = new_element("rect", 0, 200);
+                for (k, v) in ["x", "y", "w", "h", "radius"].into_iter().zip(s) {
+                    el[k] = value(*v);
+                }
+                el["color"] = value(if ty == "spectrum" || i == 0 { "#5AC8FA" } else { "#FFFFFFDD" });
+                list.push(el);
+            }
+        }
+        _ => add(&|e| e["y"] = value(36i64)),
+    }
+    doc["element"] = toml_edit::Item::ArrayOfTables(list);
+    doc.to_string()
+}
+
 /// Bottom edge of an element (to place new ones below it).
 pub fn bottom(tb: &Table) -> f64 {
     let n = |k: &str| tb.get(k).and_then(|v| v.as_float().or_else(|| v.as_integer().map(|i| i as f64)));
