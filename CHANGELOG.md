@@ -3,17 +3,18 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
-### Fixed
-- Breezedesk no longer closes when a widget uses `clamp()` with a limit that is not a number (such as `0 / 0`) or `pad()` with a huge width.
-- Linux: it no longer closes when a player gives a cover path with a `%` before an accented letter.
-- Linux: widgets made on Windows use the closest installed font for Segoe UI, Arial and Calibri, instead of always the general one.
-- Editor: adding a placeholder to a text field no longer breaks the widget (it wrote a number instead of text).
 
 ## [0.11.0] - 2026-12-31
 ### Added
 - **Widget gallery** on the website: https://joaovictorcoder.github.io/Breezedesk/gallery.html. Download a widget and double-click it to install; anyone can send theirs (`gallery/README.md`).
 - Five new widgets in it: pomodoro, notes, countdown, world clock, currencies and crypto. They work with Breezedesk 0.10.0.
 - **Get more widgets...** in the tray menu and in the editor opens the gallery. On Linux, also `breezedesk --gallery`.
+
+### Fixed
+- Breezedesk no longer closes when a widget uses `clamp()` with a limit that is not a number (such as `0 / 0`) or `pad()` with a huge width.
+- Linux: it no longer closes when a player gives a cover path with a `%` before an accented letter.
+- Linux: widgets made on Windows use the closest installed font for Segoe UI, Arial and Calibri, instead of always the general one.
+- Editor: adding a placeholder to a text field no longer breaks the widget (it wrote a number instead of text).
 
 ## [0.10.0] - 2026-12-30
 ### Added
