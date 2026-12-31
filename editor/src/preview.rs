@@ -245,14 +245,18 @@ mod tests {
                 assert!(!cfg.elements.is_empty(), "{}", c.ty);
             }
         }
-        for dir in ["/../widgets", "/../gallery"] {
-            let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "").to_string() + dir);
-            for f in std::fs::read_dir(&dir).unwrap().flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "toml")) {
-                let mut p = Preview::new();
-                p.set(&std::fs::read_to_string(&f).unwrap().parse().unwrap(), &f);
-                assert!(p.error.is_none() && p.size().is_some(), "{f:?}: {:?}", p.error);
-            }
+        let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
+        // The gallery has a folder for each widget.
+        let mut dirs = vec![root.join("widgets")];
+        dirs.extend(std::fs::read_dir(root.join("gallery")).unwrap().flatten().map(|d| d.path()).filter(|p| p.is_dir()));
+        let mut n = 0;
+        for f in dirs.iter().flat_map(|d| std::fs::read_dir(d).unwrap().flatten()).map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "toml")) {
+            let mut p = Preview::new();
+            p.set(&std::fs::read_to_string(&f).unwrap().parse().unwrap(), &f);
+            assert!(p.error.is_none() && p.size().is_some(), "{f:?}: {:?}", p.error);
+            n += 1;
         }
+        assert!(n >= 16, "only {n} widgets found");
     }
 
     #[test]
