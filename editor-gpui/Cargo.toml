@@ -1,0 +1,25 @@
+# Experiment, not shipped: the editor on GPUI instead of egui. It is a
+# workspace of its own so the app's builds, CI and Cargo.lock do not pay for it.
+[workspace]
+
+[package]
+name = "breezedesk-editor-gpui"
+version = "0.0.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+gpui-kit = "1.2"
+toml_edit = "0.22"
+
+[target.'cfg(windows)'.dependencies]
+# Used by the shared i18n.rs, to read the Windows display language.
+windows-sys = { version = "0.59", features = ["Win32_Globalization"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

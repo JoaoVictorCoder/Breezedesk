@@ -36,6 +36,7 @@ Cargo workspace with two crates: the app (`.`) and the editor (`editor/`).
 | `src/win.rs`, `src/tray.rs` | **Windows only**: layered windows, input, timers, blur, tray, settings |
 | `src/linux/` | **Linux only**: event loop (`mod.rs`), `wayland.rs` (layer-shell), `x11.rs` (ARGB windows, used on GNOME), `keys.rs` (keyboard layouts and accents, libxkbcommon), `tray.rs` (StatusNotifierItem), `ipc.rs` (control socket), `sys.rs` |
 | `editor/src/` | Breezedesk Editor (egui/eframe, glow), a separate exe. Edits the widget TOML with `toml_edit`, keeping comments. `main.rs`: app, undo/redo, dialogs, Linux control bar; `fields.rs`: friendly name, hint, group, control and default of every known key (defaults must match `src/config.rs`); `controls.rs`: the input controls; `templates.rs`: new-widget templates and new-element presets; `i18n.rs`: PT/EN strings |
+| `editor-gpui/` | **Experiment, not shipped**: the editor on GPUI. A workspace of its own: build it from that folder. It includes `fields.rs` and `i18n.rs` from the editor by path |
 | `widgets/` | Bundled example widgets. `config::tests::examples_parse` parses all of them |
 | `gallery/` | Widgets offered on the website but not built into the app, and `gallery.json`, the list of everything the gallery shows (bundled widgets too). `config::tests::gallery_works` runs them all |
 | `installer/` | Windows NSIS installer, icon, manifest; `installer/linux/install.sh` |
