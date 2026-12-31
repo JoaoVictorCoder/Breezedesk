@@ -120,6 +120,12 @@ pub struct Metrics {
     wants: Cell<u32>,
 }
 
+impl Default for Metrics {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Metrics {
     pub fn new() -> Self {
         Metrics {

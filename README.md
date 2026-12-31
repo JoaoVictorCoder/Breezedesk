@@ -94,8 +94,8 @@ Installed copies check GitHub for a new release 20 seconds after starting and th
 - **Tray icon:** left click shows/hides all widgets; right click opens the menu.
 - **Menu** (tray icon or right click on a widget): *Show/Hide widgets*, *Widgets* (show/hide each one), *Lock positions*, *Edit widgets...*, *Get more widgets...* (the gallery), *Reload widgets*, *Open widgets folder*, *Install example widgets*, *Open log*, *Start with Windows*, *Check for updates*, *Automatic updates* and *Exit*.
 - **Drag:** drag any part of a widget that is not clickable. It snaps to screen edges and other widgets (hold **Shift** to place it freely). Positions and hidden widgets are saved in `widgets\breezedesk.state`.
-- **Edit visually:** *Edit widgets...* opens Breezedesk Editor (also in the Start menu). *New widget* starts from a template, *Add element* adds texts, bars, gauges, images..., and every setting has a clear name and a hint (in Portuguese or English). With *Auto-save* on, changes appear on the desktop while you edit, and Ctrl+Z undoes them. Advanced settings stay available under *Advanced*.
-- **Packages:** double-click a `.breeze` file (or a `.plume` file from before the rename) to install its widgets (you are asked first). In the editor, *Export as package...* creates one from a widget, with its script and images.
+- **Edit visually:** *Edit widgets...* opens Breezedesk Editor (also in the Start menu). *New widget* starts from a template. The widget is shown live in the middle: click a part to change its text, color or size, drag it to move it, pull a corner to resize it, and use *Add* for more texts, bars, gauges, images... Everything is saved as you go and appears on the desktop, and Ctrl+Z undoes it. Every other setting is under *More options*, and the editor is in Portuguese and English.
+- **Packages:** double-click a `.breeze` file (or a `.plume` file from before the rename) to install its widgets (you are asked first). In the editor, *Share* creates one from a widget, with its script and images.
 - **Errors** in widget files show up as a notification and are written to `widgets\breezedesk.log`.
 - **Other folder:** `breezedesk.exe C:\my\widgets` uses that folder instead.
 - **PNG preview** (works on any OS): `breezedesk --preview widgets`
@@ -282,7 +282,8 @@ They are stored in `widgets/.data/<file name of the widget>.json`, up to 1 MB pe
 | `src/store.rs`, `src/input.rs` | Values saved between runs, typing in text fields |
 | `src/actions.rs` | Click actions |
 | `src/update.rs` | Automatic updates from GitHub Releases |
-| `src/package.rs` | `.breeze` widget packages (shared with the editor) |
+| `src/package.rs` | `.breeze` widget packages |
+| `src/lib.rs`, `engine/` | The parts above as a crate, shared by the app and the editor |
 | `src/locale.rs`, `src/lhm.rs`, `src/ping.rs` | Date language, LibreHardwareMonitor sensors, ping |
 | `editor/` | Breezedesk Editor (egui), a separate program: `breezedesk-editor.exe` |
 | `src/win.rs`, `src/tray.rs` | Windows, mouse, timers, auto-reload, blur, tray, settings |

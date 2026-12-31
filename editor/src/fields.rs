@@ -406,6 +406,16 @@ pub fn preset_label(list: &'static [(&'static str, &'static str, &'static str)],
     list.iter().find(|(k, _, _)| *k == v).map(|(_, pt, en)| t(pt, en))
 }
 
+/// Friendly name of a text that is just one of [`INSERTS`]. `{time:%H:%M}` is
+/// the older way to write `{time('%H:%M')}`.
+pub fn insert_label(text: &str) -> Option<&'static str> {
+    let old = text.strip_prefix("{time:").and_then(|s| s.strip_suffix('}'));
+    match old {
+        Some(f) => preset_label(INSERTS, &format!("{{time('{f}')}}")),
+        None => preset_label(INSERTS, text),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -494,5 +504,7 @@ mod tests {
         crate::i18n::set("pt");
         assert_eq!(preset_label(DATA, "cpu"), Some("Uso da CPU (%)"));
         assert_eq!(preset_label(ACTIONS, "nope"), None);
+        assert_eq!(insert_label("{time:%H:%M}"), insert_label("{time('%H:%M')}"));
+        assert!(insert_label("{time:%H:%M}").is_some() && insert_label("{time:%H} h").is_none());
     }
 }

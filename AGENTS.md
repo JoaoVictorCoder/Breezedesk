@@ -13,11 +13,12 @@ Repository: `JoaoVictorCoder/Breezedesk`. License MIT. Maintainer: Joao (JoaoVic
 - The website and the editor UI are bilingual (EN/PT): every user-facing string in `site/` and in the editor (`editor/src/i18n.rs`) needs both, in natural pt-BR.
 
 ## Layout
-Cargo workspace with two crates: the app (`.`) and the editor (`editor/`).
+Cargo workspace with three crates: the app (`.`), the engine it shares with the editor (`engine/`, whose code is in `src/`) and the editor (`editor/`).
 
 | Path | Role |
 |---|---|
 | `src/main.rs` | Entry point, CLI args (`--preview`, `--install-package`, `--help`, Linux control commands) |
+| `src/lib.rs`, `engine/Cargo.toml` | The engine as a crate (`breezedesk-engine`): every platform-independent module, so the editor draws widgets with the same code as the app. A crate of its own, not a lib of the app, so the app's icon and manifest are not linked into the editor. Shared dependencies go in `engine/Cargo.toml` |
 | `src/config.rs` | Widget TOML format (serde). The source of truth for widget keys |
 | `src/expr.rs` | Expression language used in `{...}` templates, `value`, `visible`, `rotate`, colors |
 | `src/widget.rs` | Platform-independent widget runtime: variables, Lua, element state, hit areas |
@@ -30,13 +31,12 @@ Cargo workspace with two crates: the app (`.`) and the editor (`editor/`).
 | `src/store.rs` | Values a widget keeps between runs (`!save:`, `breezedesk.save`), in `widgets/.data/` |
 | `src/input.rs` | Typing in `input` elements: focus, caret, editing (platform independent). The window code only turns key events into `input::Key` |
 | `src/snap.rs` | Snapping while dragging (pure, tested) |
-| `src/package.rs` | `.breeze` widget packages. **Shared with the editor** via `#[path]` |
+| `src/package.rs` | `.breeze` widget packages. Used by the app and the editor |
 | `src/update.rs` | Self-update from GitHub Releases (checks `.sha256`) |
 | `src/desk.rs`, `src/sysfont.rs`, `src/locale.rs`, `src/log.rs` | Shared desktop bits, system fonts, date language, log file |
 | `src/win.rs`, `src/tray.rs` | **Windows only**: layered windows, input, timers, blur, tray, settings |
 | `src/linux/` | **Linux only**: event loop (`mod.rs`), `wayland.rs` (layer-shell), `x11.rs` (ARGB windows, used on GNOME), `keys.rs` (keyboard layouts and accents, libxkbcommon), `tray.rs` (StatusNotifierItem), `ipc.rs` (control socket), `sys.rs` |
-| `editor/src/` | Breezedesk Editor (egui/eframe, glow), a separate exe. Edits the widget TOML with `toml_edit`, keeping comments. `main.rs`: app, undo/redo, dialogs, Linux control bar; `fields.rs`: friendly name, hint, group, control and default of every known key (defaults must match `src/config.rs`); `controls.rs`: the input controls; `templates.rs`: new-widget templates and new-element presets; `i18n.rs`: PT/EN strings |
-| `editor-gpui/` | **Experiment, not shipped**: the editor on GPUI. A workspace of its own: build it from that folder. It includes `fields.rs` and `i18n.rs` from the editor by path |
+| `editor/src/` | Breezedesk Editor (egui/eframe, glow), a separate exe. Edits the widget TOML with `toml_edit`, keeping comments. `main.rs`: app, undo/redo, dialogs, menus; `preview.rs`: runs the widget with the engine and draws it; `canvas.rs`: select, drag and resize with the mouse; `panel.rs`: the few settings shown first for each element (`essentials`), background styles, order of the elements; `fields.rs`: friendly name, hint, group, control and default of every known key (defaults must match `src/config.rs`); `controls.rs`: the input controls; `templates.rs`: new-widget templates and new-element presets; `i18n.rs`: PT/EN strings |
 | `widgets/` | Bundled example widgets. `config::tests::examples_parse` parses all of them |
 | `gallery/` | Widgets offered on the website but not built into the app, and `gallery.json`, the list of everything the gallery shows (bundled widgets too). `config::tests::gallery_works` runs them all |
 | `installer/` | Windows NSIS installer, icon, manifest; `installer/linux/install.sh` |
@@ -70,11 +70,11 @@ Before you say a change is done: `cargo test --workspace` passes, and `cargo cli
 - Small dependency footprint and low memory/CPU are product features ("why it is light"). Justify any new crate; prefer `default-features = false`. Release profile is `lto`, `codegen-units = 1`, `panic = "abort"`, `strip`.
 - Only measure what a widget uses (`metrics.rs` "wants"); no busy loops, no timers when nothing changes.
 - Frames are skipped when nothing a widget shows has changed: `render.rs` records every value a frame reads through expressions, and `desk.rs` hashes the other inputs (hover, opacity, graph history, media cover, today's date...). Anything new that changes the picture **without** going through an expression must be added to those frame inputs, or the widget will not redraw. Calling `lua()` from an expression disables skipping for that widget.
-- Editor UX: keep it simple for beginners but never remove customization. Every TOML key, expressions and raw text editing must stay reachable (unknown keys show under *Advanced*).
+- Editor UX: keep it simple for beginners but never remove customization. Show first only what most people change; the rest goes under *More options*. Every TOML key, expressions and raw text editing must stay reachable (unknown keys show under *Advanced*).
 - Widget format changes must stay backward compatible (old widgets, `.plume` packages and `plume.*` Lua still work). When adding or changing a widget key, update together:
   1. `src/config.rs` (+ a test or an example in `widgets/`)
   2. `src/render.rs` / `src/widget.rs`
-  3. the editor: the key's entry in `editor/src/fields.rs` (PT/EN name and hint, group, control, default) and, for a new element, its preset in `editor/src/templates.rs`
+  3. the editor: the key's entry in `editor/src/fields.rs` (PT/EN name and hint, group, control, default) and, for a new element, its preset in `editor/src/templates.rs`, and its first settings in `essentials` (`editor/src/panel.rs`)
   4. README → Widget format
   5. `CHANGELOG.md` under the next version
 - New user-visible behaviour goes in `CHANGELOG.md` (Keep a Changelog format, SemVer).
@@ -96,11 +96,11 @@ Never push directly to `main`, never force-push `main` or `dev`, never create or
 - `release.yml` builds on Windows (MSVC) and Linux (Ubuntu 22.04 x86_64 + aarch64, for glibc 2.35+), runs the tests, packages with `scripts/package.sh` and `scripts/package-linux.sh`, and publishes a GitHub release.
 - **Installed copies update themselves from the latest release.** A bad release reaches every user. Treat tags as irreversible.
 - Asset names are a contract with `src/update.rs` and older installed versions: `Breezedesk-Setup.exe(.sha256)`, `Plume-Setup.exe(.sha256)` (for Plume <= 0.6), `Breezedesk-X.Y.Z-portable.zip`, `Breezedesk-linux-<arch>.tar.gz(.sha256)`. Don't rename them.
-- Bump `version` in **both** `Cargo.toml` and `editor/Cargo.toml` for a feature/breaking release, and date the CHANGELOG section.
+- Bump `version` in `Cargo.toml`, `engine/Cargo.toml` **and** `editor/Cargo.toml` for a feature/breaking release, and date the CHANGELOG section.
 - `pages.yml` runs `scripts/gallery.py` and deploys `site/` to GitHub Pages on pushes to `main` that touch `site/`, `gallery/` or `widgets/`. A gallery widget that needs an unreleased version must not reach `main` before that release.
 
 ## Gotchas
-- `editor/src/main.rs` includes `src/package.rs` by path: changes there must compile in both crates.
+- The editor runs the engine (`engine/`) on half-typed widgets: a panic there closes the editor too. Its preview never reads or writes saved values (`widgets/.data/`).
 - `build.rs` embeds the icon, manifest and version info into the Windows exe (antivirus heuristics distrust exes without them). On Linux it does nothing.
 - GNOME has no layer-shell: widgets there use the X11 backend through XWayland.
 - `--preview` is the way to check rendering in a headless environment (like a cloud agent).
