@@ -117,6 +117,8 @@ Installed copies check GitHub for a new release 20 seconds after starting and th
 
 Set `enabled = false` in a file to turn a widget off.
 
+**More widgets:** the [gallery](https://joaovictorcoder.github.io/Breezedesk/gallery.html) has a pomodoro, notes, a countdown, a world clock, currencies and crypto. Download one and double-click it. To add yours, see [`gallery/`](gallery/README.md).
+
 ## Widget format (`widgets/*.toml`)
 ```toml
 name = "my-widget"      # unique

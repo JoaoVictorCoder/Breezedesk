@@ -52,6 +52,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check the widget gallery
+        run: python3 scripts/gallery.py
       - uses: actions/download-artifact@v4
         with:
           name: breezedesk-exe

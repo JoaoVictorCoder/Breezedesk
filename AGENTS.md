@@ -37,9 +37,10 @@ Cargo workspace with two crates: the app (`.`) and the editor (`editor/`).
 | `src/linux/` | **Linux only**: event loop (`mod.rs`), `wayland.rs` (layer-shell), `x11.rs` (ARGB windows, used on GNOME), `keys.rs` (keyboard layouts and accents, libxkbcommon), `tray.rs` (StatusNotifierItem), `ipc.rs` (control socket), `sys.rs` |
 | `editor/src/` | Breezedesk Editor (egui/eframe, glow), a separate exe. Edits the widget TOML with `toml_edit`, keeping comments. `main.rs`: app, undo/redo, dialogs, Linux control bar; `fields.rs`: friendly name, hint, group, control and default of every known key (defaults must match `src/config.rs`); `controls.rs`: the input controls; `templates.rs`: new-widget templates and new-element presets; `i18n.rs`: PT/EN strings |
 | `widgets/` | Bundled example widgets. `config::tests::examples_parse` parses all of them |
+| `gallery/` | Widgets offered on the website but not built into the app, and `gallery.json`, the list of everything the gallery shows (bundled widgets too). `config::tests::gallery_works` runs them all |
 | `installer/` | Windows NSIS installer, icon, manifest; `installer/linux/install.sh` |
-| `scripts/` | `next-version.sh`, `package.sh` (Windows), `package-linux.sh` |
-| `site/` | Static website: `index.html`, `style.css`, `app.js` (EN/PT translations, demo widgets, playground) |
+| `scripts/` | `next-version.sh`, `package.sh` (Windows), `package-linux.sh`, `gallery.py` (builds `site/gallery/`: packages, pictures, list. Not committed) |
+| `site/` | Static website: `index.html`, `gallery.html` + `gallery.js`, `style.css`, `app.js` (EN/PT translations, demo widgets, playground) |
 | `.github/workflows/` | `ci.yml`, `release.yml`, `pages.yml` |
 
 Platform code is gated with `#[cfg(windows)]` / `#[cfg(target_os = "linux")]`. Keep logic platform independent whenever possible (render, widget, snap, expr) so it can be tested on any OS; only window, input and OS integration go in `win.rs` / `src/linux/`.
@@ -95,7 +96,7 @@ Never push directly to `main`, never force-push `main` or `dev`, never create or
 - **Installed copies update themselves from the latest release.** A bad release reaches every user. Treat tags as irreversible.
 - Asset names are a contract with `src/update.rs` and older installed versions: `Breezedesk-Setup.exe(.sha256)`, `Plume-Setup.exe(.sha256)` (for Plume <= 0.6), `Breezedesk-X.Y.Z-portable.zip`, `Breezedesk-linux-<arch>.tar.gz(.sha256)`. Don't rename them.
 - Bump `version` in **both** `Cargo.toml` and `editor/Cargo.toml` for a feature/breaking release, and date the CHANGELOG section.
-- `pages.yml` deploys `site/` to GitHub Pages on pushes to `main` that touch `site/`.
+- `pages.yml` runs `scripts/gallery.py` and deploys `site/` to GitHub Pages on pushes to `main` that touch `site/`, `gallery/` or `widgets/`. A gallery widget that needs an unreleased version must not reach `main` before that release.
 
 ## Gotchas
 - `editor/src/main.rs` includes `src/package.rs` by path: changes there must compile in both crates.

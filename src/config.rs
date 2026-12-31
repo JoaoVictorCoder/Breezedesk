@@ -654,6 +654,41 @@ mod tests {
         }
     }
 
+    /// Every widget of the website's gallery loads and its script runs.
+    #[test]
+    fn gallery_works() {
+        use crate::expr::Env;
+        let gallery = Path::new(env!("CARGO_MANIFEST_DIR")).join("gallery");
+        let (m, web) = (crate::metrics::Metrics::new(), crate::web::Web::default());
+        let mut seen = Vec::new();
+        for folder in std::fs::read_dir(&gallery).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_dir()) {
+            let (cfgs, errors) = load_dir(&folder);
+            assert!(errors.is_empty(), "{errors:?}");
+            for mut cfg in cfgs {
+                cfg.data_name = None;
+                let scripted = cfg.script.is_some();
+                let (mut w, errors) = crate::widget::Widget::new(cfg, &m);
+                assert!(errors.is_empty(), "{errors:?}");
+                w.update(&m, &web);
+                if scripted {
+                    w.call_lua("update", &m, &web).unwrap_or_else(|e| panic!("{}: {e}", folder.display()));
+                }
+                if w.cfg.name == "world-clock" {
+                    // Winter and summer, north and south; a minute before and after a change.
+                    let ok = "offset('São Paulo') == -3 && offset('New York', 1782864000) == -4 && offset('Sydney', 1782864000) == 10
+                        && offset('Sydney', 1767225600) == 11 && offset('London', 1774745940) == 0 && offset('London', 1774746060) == 1";
+                    for check in ok.split("&&") {
+                        let check = check.trim().replace("offset(", "lua('offset', ");
+                        w.set_var("ok", &check, false, &m, &web).unwrap();
+                        assert_eq!(w.ctx(&m, &web).var("ok").map(|v| v.to_string()).as_deref(), Some("1"), "{check}");
+                    }
+                }
+                seen.push(w.cfg.name.clone());
+            }
+        }
+        assert!(seen.len() >= 5, "{seen:?}");
+    }
+
     #[test]
     fn colors() {
         let c = Rgba::parse("#FF800040").unwrap();

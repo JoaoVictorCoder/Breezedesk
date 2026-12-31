@@ -1,0 +1,128 @@
+# Counts the days to a date. Click "Edit" to type the event and its date; both are
+# remembered. Without a date it counts to the next New Year.
+name = "countdown"
+x = 400
+y = 420
+width = 280
+height = 150
+update_ms = 1000
+script = "countdown.lua"
+
+[variables]
+event = "New Year"
+date = ""               # 2027-12-31 or 2027-12-31 18:00
+accent = "#5AC8FA"
+editing = 0
+# Texts
+event_hint = "Event"
+date_hint = "2027-12-31 or 2027-12-31 18:00"
+edit = "Edit"
+done = "Done"
+one_day = "day"
+many_days = "days"
+ago = "ago"
+invalid = "Check the date"
+
+[background]
+color = "#0E0F14B0"
+radius = 16
+border = "#FFFFFF22"
+
+[[element]]
+type = "text"
+x = 16
+y = 12
+size = 14
+color = "#FFFFFFAA"
+text = "{trunc(event, 26)}"
+visible = "!editing"
+
+# Edit / Done
+[[element]]
+type = "rect"
+x = 222
+y = 8
+w = 48
+h = 26
+radius = 7
+color = "#FFFFFF00"
+hover_color = "#FFFFFF1C"
+on_click = "!set:editing = !editing"
+
+[[element]]
+type = "text"
+x = 246
+y = 13
+size = 12
+align = "center"
+color = "editing ? accent : '#FFFFFF80'"
+text = "{editing ? done : edit}"
+
+[[element]]
+type = "text"
+x = 140
+y = 28
+size = 54
+align = "center"
+color = "accent"
+text = "{days}"
+visible = "!editing && valid"
+
+[[element]]
+type = "text"
+x = 140
+y = 90
+size = 15
+align = "center"
+color = "#FFFFFFCC"
+text = "{days == 1 ? one_day : many_days}{past ? ' ' + ago : ''}"
+visible = "!editing && valid"
+
+[[element]]
+type = "text"
+x = 140
+y = 116
+size = 13
+align = "center"
+color = "#FFFFFFAA"
+text = "{rest}"
+visible = "!editing && valid"
+
+[[element]]
+type = "text"
+x = 140
+y = 62
+size = 18
+align = "center"
+color = "#FF9F0A"
+text = "{invalid}"
+visible = "!editing && !valid"
+
+[[element]]
+type = "input"
+x = 14
+y = 44
+w = 252
+h = 34
+radius = 8
+variable = "event"
+placeholder = "{event_hint}"
+max_length = 60
+save = true
+focus_color = "accent"
+visible = "editing"
+
+[[element]]
+type = "input"
+x = 14
+y = 88
+w = 252
+h = 34
+radius = 8
+variable = "date"
+placeholder = "{date_hint}"
+max_length = 16
+save = true
+focus_color = "accent"
+on_submit = "!set:editing = 0"
+visible = "editing"
