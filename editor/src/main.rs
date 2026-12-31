@@ -1389,3 +1389,240 @@ fn add_symbol_fonts(ctx: &egui::Context) {
         ctx.set_fonts(fonts);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new(name: &str) -> Folder {
+            let d = std::env::temp_dir().join(format!("breezedesk-editor-{}-{name}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(&d).unwrap();
+            // English, whatever the machine uses.
+            Settings { language: "en".into(), technical: false, welcomed: true, auto_save: true }.save(&d);
+            Folder(d)
+        }
+        fn write(&self, file: &str, text: &str) {
+            std::fs::write(self.0.join(file), text).unwrap();
+        }
+        fn read(&self, file: &str) -> Option<String> {
+            std::fs::read_to_string(self.0.join(file)).ok()
+        }
+        fn deleted(&self) -> usize {
+            std::fs::read_dir(self.0.join(".deleted")).map_or(0, |d| d.count())
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    const CLOCK: &str = "# my clock\nname = \"clock\"\nx = 10\nwidth = 100\nheight = 50\n";
+
+    /// Changes a number of the selected widget, like the controls do.
+    fn edit(e: &mut Editor, key: &str, n: i64) {
+        e.files[e.selected].doc.as_mut().unwrap()[key] = value(n);
+        e.changed();
+    }
+
+    #[test]
+    fn undo_and_redo() {
+        let _lang = i18n::test_lock();
+        let d = Folder::new("undo");
+        d.write("clock.toml", CLOCK);
+        let mut e = Editor::new(d.0.clone());
+        e.undo();
+        assert_eq!(e.status, "Nothing to undo.");
+        edit(&mut e, "x", 20);
+        e.save_all();
+        e.commit_undo();
+        edit(&mut e, "x", 30);
+        e.save_all();
+        let changed = CLOCK.replace("x = 10", "x = 30"); // the comment stays
+        assert_eq!(d.read("clock.toml"), Some(changed.clone()));
+        e.undo();
+        e.undo();
+        assert_eq!(d.read("clock.toml").as_deref(), Some(CLOCK));
+        e.redo();
+        e.redo();
+        e.redo(); // nothing left
+        assert_eq!(d.read("clock.toml"), Some(changed));
+        // A new edit replaces what could be redone.
+        e.undo();
+        edit(&mut e, "x", 99);
+        e.redo();
+        assert!(e.files[0].text().contains("x = 99") && e.redo.is_empty());
+    }
+
+    #[test]
+    fn undo_without_auto_save_does_not_touch_the_file() {
+        let _lang = i18n::test_lock();
+        let d = Folder::new("manual");
+        d.write("clock.toml", CLOCK);
+        let mut e = Editor::new(d.0.clone());
+        e.settings.auto_save = false;
+        edit(&mut e, "x", 20);
+        e.save_all();
+        let saved = d.read("clock.toml");
+        e.undo();
+        assert_eq!((e.files[0].text().as_str(), d.read("clock.toml")), (CLOCK, saved));
+        assert!(e.files[0].dirty);
+        e.save_all();
+        assert_eq!(d.read("clock.toml").as_deref(), Some(CLOCK));
+    }
+
+    #[test]
+    fn deleting_can_be_undone() {
+        let _lang = i18n::test_lock();
+        let d = Folder::new("delete");
+        d.write("clock.toml", CLOCK);
+        let mut e = Editor::new(d.0.clone());
+        edit(&mut e, "x", 77); // not saved yet: must not be lost
+        e.delete_selected();
+        assert_eq!((d.read("clock.toml"), e.files.len(), d.deleted()), (None, 0, 1));
+        e.delete_selected(); // nothing selected
+        e.undo();
+        assert_eq!((d.read("clock.toml"), e.files.len()), (Some(CLOCK.replace("x = 10", "x = 77")), 1));
+        // Two in the same second do not overwrite each other.
+        e.delete_selected();
+        e.undo();
+        e.delete_selected();
+        assert_eq!(d.deleted(), 3);
+    }
+
+    #[test]
+    fn new_and_copied_widgets_get_their_own_names() {
+        let _lang = i18n::test_lock();
+        let d = Folder::new("new");
+        let mut e = Editor::new(d.0.clone());
+        e.new_widget("clock", "Meu Relógio");
+        e.new_widget("clock", "Meu Relógio");
+        e.new_widget("clock", "!!!");
+        let names = |e: &Editor| e.files.iter().map(|f| (f.path.file_name().unwrap().to_string_lossy().into_owned(), f.name())).collect::<Vec<_>>();
+        let want = [("meu-relogio-2.toml", "Meu Relógio 2"), ("meu-relogio.toml", "Meu Relógio"), ("widget.toml", "!!!")];
+        assert_eq!(names(&e), want.map(|(a, b)| (a.to_string(), b.to_string())));
+        assert_eq!(e.files[e.selected].name(), "!!!"); // the new one is shown
+        let x = |e: &Editor| e.files[e.selected].doc.as_ref().unwrap()["x"].as_integer().unwrap();
+        let before = x(&e);
+        e.duplicate_selected();
+        assert_eq!((e.files[e.selected].name().as_str(), x(&e)), ("!!! copy", before + 30));
+        e.undo();
+        assert_eq!(e.files.len(), 3);
+        // The to-do list brings its script, but keeps one that was changed.
+        d.write("todo.lua", "-- mine");
+        e.new_widget("todo", "Tasks");
+        assert_eq!(d.read("todo.lua").as_deref(), Some("-- mine"));
+    }
+
+    #[test]
+    fn broken_files_are_left_alone() {
+        let _lang = i18n::test_lock();
+        let d = Folder::new("broken");
+        d.write("bad.toml", "name = ");
+        d.write("clock.toml", CLOCK);
+        d.write("notes.txt", "x");
+        let mut e = Editor::new(d.0.clone());
+        assert_eq!(e.files.len(), 2);
+        assert!(e.files[0].error.is_some() && e.files[0].name() == "bad" && e.files[0].enabled());
+        e.changed(); // the broken one is selected
+        e.save_all();
+        e.duplicate_selected();
+        assert_eq!((d.read("bad.toml").as_deref(), e.files.len()), (Some("name = "), 2));
+        e.delete_selected();
+        e.undo();
+        assert_eq!(d.read("bad.toml").as_deref(), Some("name = "));
+    }
+
+    #[test]
+    fn changes_made_outside() {
+        let _lang = i18n::test_lock();
+        let d = Folder::new("outside");
+        d.write("a.toml", CLOCK);
+        d.write("clock.toml", CLOCK);
+        let mut e = Editor::new(d.0.clone());
+        e.select_path(&d.0.join("clock.toml"));
+        edit(&mut e, "x", 20);
+        e.save_all();
+        e.commit_undo();
+        assert_eq!(e.undo.len(), 1);
+        // Another program changes the file: its old steps would overwrite that.
+        let theirs = CLOCK.replace("x = 10", "x = 5");
+        d.write("clock.toml", &theirs);
+        e.reload_list();
+        assert!(e.undo.is_empty() && e.selected == 1);
+        e.undo();
+        assert_eq!(d.read("clock.toml"), Some(theirs));
+        // Unsaved edits survive a reload of the folder.
+        edit(&mut e, "x", 42);
+        d.write("b.toml", CLOCK);
+        e.reload_list();
+        assert_eq!((e.files.len(), e.selected), (3, 2));
+        assert!(e.files[2].dirty && e.files[2].text().contains("x = 42"));
+    }
+
+    #[test]
+    fn undo_history_is_limited() {
+        let _lang = i18n::test_lock();
+        let d = Folder::new("limit");
+        d.write("clock.toml", CLOCK);
+        let mut e = Editor::new(d.0.clone());
+        for i in 0..310 {
+            edit(&mut e, "x", 1000 + i);
+            e.commit_undo();
+        }
+        assert_eq!(e.undo.len(), 300);
+        assert!(e.undo[299].after.as_ref().unwrap().contains("x = 1309")); // the newest stay
+    }
+
+    #[test]
+    fn settings_are_remembered() {
+        let d = Folder::new("settings");
+        let s = Settings { language: "pt".into(), technical: true, welcomed: true, auto_save: false };
+        s.save(&d.0);
+        let s = Settings::load(&d.0);
+        assert!(s.language == "pt" && s.technical && s.welcomed && !s.auto_save);
+        for text in ["", "{}", "[1]", "broken"] {
+            d.write(".breezedesk-editor.json", text);
+            let s = Settings::load(&d.0);
+            assert!(s.language == "auto" && !s.technical && !s.welcomed && s.auto_save, "{text}");
+        }
+    }
+
+    #[test]
+    fn adding_elements_grows_the_widget() {
+        let mut doc: DocumentMut = CLOCK.parse().unwrap();
+        for (i, ty) in ["text", "bar", "ring", "input", "calendar"].into_iter().enumerate() {
+            assert_eq!(add_element(&mut doc, ty, Path::new("")), Some(i));
+        }
+        let els: Vec<&Table> = doc["element"].as_array_of_tables().unwrap().iter().collect();
+        let height = doc["height"].as_integer().unwrap() as f64;
+        let mut last = 0.0;
+        for el in els {
+            let b = templates::bottom(el);
+            assert!(b > last && b <= height, "{el}");
+            last = b;
+        }
+        assert!(doc.to_string().starts_with("# my clock"));
+        // Tall enough already: the size chosen by the user stays.
+        let mut doc: DocumentMut = CLOCK.replace("height = 50", "height = 900").parse().unwrap();
+        add_element(&mut doc, "text", Path::new(""));
+        assert_eq!(doc["height"].as_integer(), Some(900));
+    }
+
+    #[test]
+    fn element_titles() {
+        let _lang = i18n::test_lock();
+        i18n::set("en");
+        let title = |s: &str| element_title(s.parse::<DocumentMut>().unwrap().as_table());
+        assert!(title("type = 'bar'\nvalue = 'cpu'").ends_with(":  CPU usage (%)"));
+        assert!(title("type = 'bar'\nsource = 'x * 2'").ends_with(":  x * 2"));
+        assert!(title("type = 'text'\ntext = \"a\\nb\"").ends_with(":  a b"));
+        assert_eq!(title("type = 'hologram'"), "hologram");
+        assert!(title(&format!("type = 'text'\ntext = '{}'", "é".repeat(100))).chars().count() < 60);
+    }
+}

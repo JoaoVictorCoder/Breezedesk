@@ -23,7 +23,7 @@ impl Lhm {
         }
         #[cfg(target_os = "linux")]
         {
-            hwmon::read()
+            hwmon::read(std::path::Path::new("/sys/class/hwmon"))
         }
         #[cfg(not(any(windows, target_os = "linux")))]
         {
@@ -148,9 +148,9 @@ mod hwmon {
         }
     }
 
-    pub fn read() -> Vec<Sensor> {
+    pub fn read(root: &Path) -> Vec<Sensor> {
         let mut out = Vec::new();
-        let Ok(rd) = std::fs::read_dir("/sys/class/hwmon") else { return out };
+        let Ok(rd) = std::fs::read_dir(root) else { return out };
         let mut dirs: Vec<_> = rd.flatten().map(|e| e.path()).collect();
         dirs.sort();
         let mut seen = std::collections::HashMap::<String, u32>::new();
@@ -180,5 +180,47 @@ mod hwmon {
             }
         }
         out
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kernel_sensors() {
+        let root = std::env::temp_dir().join(format!("breezedesk-hwmon-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let file = |p: &str, s: &str| {
+            let p = root.join(p);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, s).unwrap();
+        };
+        file("hwmon0/name", "k10temp\n");
+        file("hwmon0/temp1_input", "45500\n");
+        file("hwmon0/temp1_label", "Tctl\n");
+        file("hwmon0/temp1_max", "90000\n"); // a limit, not a reading
+        file("hwmon1/name", "amdgpu");
+        file("hwmon1/power1_average", "12500000");
+        file("hwmon1/fan1_input", "1200");
+        file("hwmon1/in0_input", "broken");
+        file("hwmon2/name", "nvme");
+        file("hwmon2/temp1_input", "30000");
+        file("hwmon3/name", "nvme"); // a second disk gets its own number
+        file("hwmon3/temp12_input", "31000");
+        file("hwmon4/temp1_input", "1000"); // no name: skipped
+        let s = |n: &str, id: &str, v: f32| (n.to_string(), id.to_string(), v);
+        assert_eq!(
+            hwmon::read(&root),
+            [
+                s("Tctl", "/cpu-k10temp/0/temperature/1", 45.5),
+                s("amdgpu fan1", "/gpu-amdgpu/0/fan/1", 1200.0),
+                s("amdgpu power1", "/gpu-amdgpu/0/power/1", 12.5),
+                s("nvme temp1", "/nvme/0/temperature/1", 30.0),
+                s("nvme temp12", "/nvme/1/temperature/12", 31.0),
+            ]
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(hwmon::read(&root).is_empty());
     }
 }

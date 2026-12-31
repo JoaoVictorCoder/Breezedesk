@@ -345,4 +345,59 @@ mod tests {
         assert!(!c.animating);
         assert_eq!(c.pixmap.data()[(5 * 100 + 99) * 4 + 3], 255, "the bar must end full");
     }
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("breezedesk-desk-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn positions_survive_updates() {
+        let d = tmp("state");
+        assert!(load_state(&d).positions.is_empty());
+        // From the oldest format to the current one: the newest file wins.
+        std::fs::write(d.join("positions.state"), "clock = [1, 2]").unwrap();
+        assert_eq!(load_state(&d).positions["clock"], [1, 2]);
+        std::fs::write(d.join("plume.state"), "hidden = ['x']\n[positions]\nclock = [3, 4]").unwrap();
+        assert_eq!(load_state(&d).positions["clock"], [3, 4]);
+        let mut st = load_state(&d);
+        st.positions.insert("ção \"x\"".into(), [-5, 6]);
+        save_state(&d, &st);
+        let st = load_state(&d);
+        assert_eq!((st.positions["ção \"x\""], st.hidden.contains("x")), ([-5, 6], true));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn only_widget_files_trigger_a_reload() {
+        let d = tmp("watch");
+        std::fs::create_dir_all(d.join("assets")).unwrap();
+        std::fs::create_dir_all(d.join(".data")).unwrap();
+        for f in ["a.toml", "assets/i.png", ".data/a.json", ".breezedesk-editor.json", "breezedesk.state", "breezedesk.log"] {
+            std::fs::write(d.join(f), "x").unwrap();
+        }
+        let before = snapshot(&d);
+        assert_eq!(before.iter().map(|f| f.0.clone()).collect::<Vec<_>>(), [d.join("a.toml"), d.join("assets/i.png")]);
+        std::fs::write(d.join("breezedesk.log"), "more").unwrap();
+        std::fs::write(d.join(".data/a.json"), "more").unwrap();
+        assert!(snapshot(&d) == before); // our own files never reload the widgets
+        std::fs::write(d.join("a.toml"), "changed").unwrap();
+        assert!(snapshot(&d) != before);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn frame_fingerprints() {
+        let a = [0u8; 20];
+        assert_eq!(frame_hash(&a, 255), frame_hash(&a, 255));
+        assert_ne!(frame_hash(&a, 255), frame_hash(&a, 254));
+        assert_ne!(frame_hash(&a, 255), frame_hash(&a[..19], 255));
+        for i in 0..a.len() {
+            let mut b = a;
+            b[i] = 1; // also in the last bytes, after the groups of 8
+            assert_ne!(frame_hash(&a, 255), frame_hash(&b, 255), "{i}");
+        }
+    }
 }

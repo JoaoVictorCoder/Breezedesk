@@ -440,6 +440,76 @@ mod tests {
 }
 
 #[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    fn widget(src: &str) -> Widget {
+        Widget::new(toml::from_str(&format!("name = 'w'\nwidth = 100\nheight = 100\n{src}")).unwrap(), &Metrics::new()).0
+    }
+
+    #[test]
+    fn json_and_values() {
+        let j = serde_json::json!({"a": [true, null, 1.25, "x"]});
+        let v: Vec<Value> = j["a"].as_array().unwrap().iter().map(json_to_value).collect();
+        assert_eq!(v, [Value::bool(true), Value::Null, Value::Num(1.25, 2), Value::Str("x".into())]);
+        assert_eq!(json_to_value(&j["a"]).to_string(), r#"[true,null,1.25,"x"]"#);
+        assert_eq!(value_to_json(&Value::Num(3.0, 1)).to_string(), "3");
+        assert_eq!(value_to_json(&Value::Num(0.5, 1)).to_string(), "0.5");
+        assert_eq!(value_to_json(&Value::Num(f64::NAN, 0)), Json::Null); // JSON has no NaN
+    }
+
+    #[test]
+    fn web_data_by_path() {
+        let mut w = widget("[variables]\ncity = 'Rio'\n[[web]]\nname = 'api'\nurl = 'https://x.example/?q={city}'\ninterval = 1");
+        let (m, web) = (Metrics::new(), Web::default());
+        let get = |w: &Widget, web: &Web, s: &str| crate::expr::parse(s).unwrap().eval(&w.ctx(&m, web)).to_string();
+        assert_eq!(get(&w, &web, "web_ready('api') + '|' + api.now.temp + '|' + api"), "0||");
+        web.put("w/api", serde_json::json!({"now": {"temp": 21.5}, "days": [{"t": "mon"}, {"t": "tue"}]}));
+        assert_eq!(get(&w, &web, "web_ready('api') + ' ' + api.now.temp + ' ' + api.days.1.t"), "1 21.5 tue");
+        assert_eq!(get(&w, &web, "get('api.days.' + (2 - 2) + '.t')"), "mon");
+        let jobs = w.web_jobs(&m, &web);
+        assert_eq!((jobs[0].key.as_str(), jobs[0].url.as_str()), ("w/api", "https://x.example/?q=Rio"));
+        assert_eq!(jobs[0].interval, Duration::from_secs(10)); // servers are not hammered
+    }
+
+    #[test]
+    fn graphs_keep_only_what_fits() {
+        let mut w = widget("[[element]]\ntype = 'graph'\nx = 0\ny = 0\nw = 30\nh = 10\nstep = 10\nvalue = 'n'");
+        let (m, web) = (Metrics::new(), Web::default());
+        for i in 0..20 {
+            w.overrides.insert("n".into(), Var::V(Value::int(i as f64)));
+            w.update(&m, &web);
+        }
+        assert_eq!(w.states[0].history, [15.0, 16.0, 17.0, 18.0, 19.0]);
+    }
+
+    #[test]
+    fn mistakes_do_not_stop_the_widget() {
+        let cfg = toml::from_str("name = 'w'\nwidth = 1\nheight = 1\nscript = 'missing.lua'\n[variables]\nbad = '{1 +}'\ngood = 2").unwrap();
+        let (m, web) = (Metrics::new(), Web::default());
+        let (mut w, errors) = Widget::new(cfg, &m);
+        assert_eq!(errors.len(), 2, "{errors:?}");
+        w.update(&m, &web);
+        assert_eq!(w.ctx(&m, &web).var("good"), Some(Value::int(2.0)));
+        assert_eq!(w.ctx(&m, &web).var("bad"), Some(Value::Null));
+        assert!(w.set_var("x", "1 +", false, &m, &web).is_err());
+        assert!(w.call_lua("f", &m, &web).is_err());
+        assert_eq!(w.ctx(&m, &web).call("lua", &[Value::Str("f".into())]), Some(Value::Null));
+        assert!(w.actions(9, Mouse::Left, &m, &web).is_empty());
+    }
+
+    #[test]
+    fn each_mouse_event_has_its_actions() {
+        let w = widget("[[element]]\ntype = 'rect'\nx = 0\ny = 0\nw = 9\nh = 9\ncolor = '#FFFFFF'\non_click = ['a', 'b{1 + 1}']\non_right_click = 'r'\non_middle_click = 'm'\non_scroll_up = 'u'\non_scroll_down = 'd'");
+        let (m, web) = (Metrics::new(), Web::default());
+        let got = [Mouse::Left, Mouse::Right, Mouse::Middle, Mouse::ScrollUp, Mouse::ScrollDown].map(|e| w.actions(0, e, &m, &web).join(","));
+        assert_eq!(got, ["a,b2", "r", "m", "u", "d"]);
+        assert!(w.has_hover_effects());
+        assert_eq!(w.element_at(1.0, 1.0), None); // not drawn yet
+    }
+}
+
+#[cfg(test)]
 mod drag_tests {
     use super::*;
 

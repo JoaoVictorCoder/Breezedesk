@@ -606,4 +606,20 @@ mod tests {
         let doc: DocumentMut = "type = \"text\"\nsource = \"cpu\"\n".parse().unwrap();
         assert!(!is_alias_in_use(doc.as_table(), Ctx::Element("text"), "source"));
     }
+
+    #[test]
+    fn colors() {
+        assert_eq!(parse_color(" #ff8000 "), Some([255, 128, 0, 255]));
+        assert_eq!(color_hex([255, 128, 0, 255]), "#FF8000");
+        for s in ["", "FF8000", "#FFF", "#GG0000", "#ÿÿÿ", "accent"] {
+            assert_eq!(parse_color(s), None, "{s}");
+        }
+    }
+
+    #[test]
+    fn editing_keeps_comments() {
+        let mut doc: DocumentMut = "width = 10 # wide\n# note\nheight = 5\n".parse().unwrap();
+        set_value(doc["width"].as_value_mut().unwrap(), 20i64.into());
+        assert_eq!(doc.to_string(), "width = 20 # wide\n# note\nheight = 5\n");
+    }
 }

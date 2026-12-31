@@ -39,8 +39,8 @@ fn families(spec: &str) -> Vec<String> {
         v.extend(SANS.iter().map(|s| s.to_string()));
         return v;
     }
-    let base = stem.trim_end_matches(['b', 'i', 'z', 'l']).trim_end_matches("bd");
-    let (name, similar): (&str, &[&str]) = match base {
+    // By how the name starts: arial, arialbd, ariali...
+    let (name, similar): (&str, &[&str]) = match stem.as_str() {
         s if s.starts_with("segoeui") || s.starts_with("segui") && !s.contains("sym") && !s.contains("emj") => ("Segoe UI", SANS),
         s if s.starts_with("seguisym") || s.starts_with("seguiemj") => ("Segoe UI Symbol", SYMBOLS),
         s if s.starts_with("arial") => ("Arial", &["Liberation Sans", "Arimo", "Noto Sans", "DejaVu Sans", "sans-serif"]),
@@ -115,4 +115,39 @@ pub fn covers(font_key: &str, ch: char) -> Option<bool> {
         .find(|f| f.index == index && matches!(&f.source, Source::File(p) | Source::SharedFile(p, _) if p.as_path() == std::path::Path::new(file)))?
         .id;
     db.with_face_data(id, |data, i| ttf_parser::Face::parse(data, i).ok().map(|f| f.glyph_index(ch).is_some())).flatten()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_fonts_have_a_counterpart() {
+        for (file, first) in [
+            ("C:/Windows/Fonts/segoeui.ttf", "Segoe UI"),
+            ("C:/Windows/Fonts/segoeuib.ttf", "Segoe UI"),
+            ("C:/Windows/Fonts/seguisb.ttf", "Segoe UI"),
+            ("C:/Windows/Fonts/seguisym.ttf", "Segoe UI Symbol"),
+            ("C:/Windows/Fonts/seguiemj.ttf", "Segoe UI Symbol"),
+            ("C:\\Windows\\Fonts\\arial.ttf", "Arial"),
+            ("C:/Windows/Fonts/arialbd.ttf", "Arial"),
+            ("C:/Windows/Fonts/calibri.ttf", "Calibri"),
+            ("C:/Windows/Fonts/verdana.ttf", "Verdana"),
+            ("C:/Windows/Fonts/consola.ttf", "Consolas"),
+            ("C:/Windows/Fonts/CascadiaMono.ttf", "Consolas"),
+            ("C:/Windows/Fonts/georgia.ttf", "Times New Roman"),
+            ("my-font.ttf", SANS[0]),
+        ] {
+            assert_eq!(families(file)[0], first, "{file}");
+        }
+        // A family name is tried as it is, then the usual ones.
+        assert_eq!(families("Cantarell Light")[..2], ["Cantarell Light", SANS[0]]);
+    }
+
+    #[test]
+    fn collection_keys() {
+        let p = std::path::Path::new("/f/a.ttc");
+        assert_eq!((key(p, 0), key(p, 2)), ("/f/a.ttc".into(), "/f/a.ttc#2".into()));
+        assert_eq!(covers("/no/such/font.ttf", 'a'), None);
+    }
 }
