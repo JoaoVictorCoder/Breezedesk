@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Widget gallery — Breezedesk</title>
+  <meta name="description" content="Free widgets for Breezedesk: to-do list, pomodoro, notes, countdown, world clock, currencies, weather, system monitor and more. Download one and double-click to install it.">
+  <meta property="og:title" content="Breezedesk widget gallery">
+  <meta property="og:description" content="Free widgets for Breezedesk: to-do list, pomodoro, notes, countdown, world clock, currencies, weather, system monitor and more. Download one and double-click to install it.">
+  <meta property="og:image" content="https://joaovictorcoder.github.io/Breezedesk/img/preview.png">
+  <meta property="og:image:width" content="1440">
+  <meta property="og:image:height" content="700">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://joaovictorcoder.github.io/Breezedesk/gallery.html">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Breezedesk widget gallery">
+  <meta name="twitter:description" content="Free widgets for Breezedesk: to-do list, pomodoro, notes, countdown, world clock, currencies, weather, system monitor and more. Download one and double-click to install it.">
+  <meta name="twitter:image" content="https://joaovictorcoder.github.io/Breezedesk/img/preview.png">
+  <link rel="alternate" hreflang="en" href="https://joaovictorcoder.github.io/Breezedesk/gallery.html">
+  <link rel="alternate" hreflang="pt-BR" href="https://joaovictorcoder.github.io/Breezedesk/gallery.html">
+  <meta name="theme-color" content="#0b0d14">
+  <link rel="canonical" href="https://joaovictorcoder.github.io/Breezedesk/gallery.html">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="nav" id="nav">
+    <a class="brand" href="./"><img src="img/logo.png" alt="" width="30" height="30"><span>Breezedesk</span></a>
+    <nav class="links">
+      <a href="./#why" data-i18n="nav.why">Why Breezedesk</a>
+      <a href="./#showcase" data-i18n="nav.widgets">Widgets</a>
+      <a href="gallery.html" aria-current="page" data-i18n="nav.gallery">Gallery</a>
+      <a href="./#try" data-i18n="nav.try">Try it</a>
+      <a href="./#faq" data-i18n="nav.faq">FAQ</a>
+    </nav>
+    <div class="nav-right">
+      <div class="lang" role="group" aria-label="Language">
+        <button type="button" data-lang="en">EN</button>
+        <button type="button" data-lang="pt">PT</button>
+      </div>
+      <a class="gh" href="https://github.com/JoaoVictorCoder/Breezedesk" aria-label="GitHub">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.8.1-.8.1-.8 1.2.1 1.9 1.3 1.9 1.3 1.1 1.9 2.9 1.3 3.6 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.3-3.2-.2-.3-.6-1.6.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.6 18.3 5 18.3 5c.7 1.6.3 2.9.1 3.2.8.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5Z"/></svg>
+      </a>
+      <a class="btn small dl" href="https://github.com/JoaoVictorCoder/Breezedesk/releases/latest/download/Breezedesk-Setup.exe" data-i18n="cta.short">Download</a>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="section gallery">
+      <h1 data-i18n="gal.title">Widget gallery</h1>
+      <p class="sub" data-i18n="gal.sub">Download a widget and double-click the file: Breezedesk asks before installing it. You can change everything later in the editor.</p>
+      <div class="filters" id="filters" role="group" aria-label="Filter">
+        <button type="button" data-cat="" aria-pressed="true" data-i18n="gal.all">All</button>
+        <button type="button" data-cat="productivity" aria-pressed="false" data-i18n="gal.productivity">Productivity</button>
+        <button type="button" data-cat="time" aria-pressed="false" data-i18n="gal.time">Time and dates</button>
+        <button type="button" data-cat="info" aria-pressed="false" data-i18n="gal.info">News and prices</button>
+        <button type="button" data-cat="system" aria-pressed="false" data-i18n="gal.system">System</button>
+        <button type="button" data-cat="media" aria-pressed="false" data-i18n="gal.media">Music</button>
+      </div>
+      <!-- Filled by gallery.js -->
+      <div class="cards" id="cards"></div>
+      <p class="sub" id="gallery-error" hidden data-i18n="gal.error">The gallery did not load. Try again, or see the widgets on GitHub.</p>
+      <noscript><p class="sub">The gallery needs JavaScript. You can also <a href="https://github.com/JoaoVictorCoder/Breezedesk/tree/main/gallery">see the widgets on GitHub</a>.</p></noscript>
+    </section>
+
+    <section class="section">
+      <h2 data-i18n="gal.own.t">Made one? Share it</h2>
+      <p class="sub" data-i18n="gal.own.p">Send your widget with a pull request on GitHub. The <a href="https://github.com/JoaoVictorCoder/Breezedesk/tree/main/gallery#readme">guide</a> has the steps: a folder with the widget, a picture and a short description.</p>
+    </section>
+    <section class="final"></section>
+  </main>
+
+  <footer>
+    <span><img src="img/logo.png" alt="" width="18" height="18"> Breezedesk · <span data-i18n="footer.mit">MIT License</span> · <span data-i18n="footer.by">made by</span> <a href="https://github.com/JoaoVictorCoder">JoaoVictorCoder</a></span>
+    <span><a href="https://github.com/JoaoVictorCoder/Breezedesk" data-i18n="footer.source">Source code</a> · <a href="https://github.com/JoaoVictorCoder/Breezedesk/releases" data-i18n="footer.releases">Releases</a> · <a href="https://github.com/JoaoVictorCoder/Breezedesk/blob/main/CHANGELOG.md" data-i18n="footer.changes">What's new</a> · <a href="https://github.com/JoaoVictorCoder/Breezedesk#widget-format-widgetstoml" data-i18n="footer.docs">Widget guide</a></span>
+  </footer>
+
+  <script src="gallery.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
