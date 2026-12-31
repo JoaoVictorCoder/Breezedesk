@@ -60,7 +60,7 @@ Usage: breezedesk [widgets-folder] [options]
 
 Linux, to control the running Breezedesk (also handy as keyboard shortcuts):
   --show  --hide  --toggle  --toggle-widget NAME  --reload  --lock
-  --editor  --folder  --check-update  --status  --quit
+  --editor  --gallery  --folder  --check-update  --status  --quit
 ";
 
 fn args() -> Args {
@@ -79,8 +79,8 @@ fn args() -> Args {
                 std::process::exit(0);
             }
             "--toggle-widget" => a.command = it.next().map(|w| format!("toggle:{w}")),
-            "--show" | "--hide" | "--toggle" | "--reload" | "--lock" | "--editor" | "--folder" | "--examples" | "--log"
-            | "--autostart" | "--auto-update" | "--check-update" | "--update" | "--status" | "--quit" | "--exit" => {
+            "--show" | "--hide" | "--toggle" | "--reload" | "--lock" | "--editor" | "--gallery" | "--folder" | "--examples"
+            | "--log" | "--autostart" | "--auto-update" | "--check-update" | "--update" | "--status" | "--quit" | "--exit" => {
                 a.command = Some(arg.trim_start_matches('-').to_string());
             }
             _ if arg.starts_with("--") => {}

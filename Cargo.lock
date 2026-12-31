@@ -476,7 +476,7 @@ dependencies = [
 
 [[package]]
 name = "breezedesk"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "ab_glyph",
  "chrono",
@@ -508,7 +508,7 @@ dependencies = [
 
 [[package]]
 name = "breezedesk-editor"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "eframe",
  "rfd",
