@@ -11,7 +11,10 @@ build = "build.rs"
 breezedesk-engine = { path = "../engine" }
 tiny-skia = { version = "0.11", default-features = false }
 # OpenGL (glow) instead of the default wgpu: a much smaller executable.
-eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "clipboard", "links", "accesskit", "x11", "wayland"] }
+# 0.33 is the version egui-shadcn is made for: update both together.
+eframe = { version = "0.33", default-features = false, features = ["default_fonts", "glow", "accesskit", "x11", "wayland"] }
+# The look of the editor (shadcn/ui components). Pinned: its API still changes between versions.
+egui-shadcn = "=0.5.0"
 serde_json = "1"
 toml_edit = "0.22"
 toml = "0.8"

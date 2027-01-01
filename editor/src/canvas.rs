@@ -169,7 +169,7 @@ impl Canvas {
         };
         let room = (area.size() - vec2(80.0, 80.0)).max(vec2(40.0, 40.0));
         // While resizing the widget the zoom must stand still under the mouse.
-        let key = ui.scope_id().with("zoom");
+        let key = ui.id().with("zoom");
         let fit = (room.x / size.x).min(room.y / size.y).clamp(0.05, 2.5);
         let held = self.drag.as_ref().is_some_and(|d| d.handle == Handle::Widget);
         let (zoom, origin) = ui.data(|d| d.get_temp::<(f32, Pos2)>(key)).filter(|_| held).unwrap_or((fit, area.center() - size * fit / 2.0));
@@ -181,7 +181,7 @@ impl Canvas {
         if let Some(tex) = pv.texture(ui.ctx(), zoom * ui.ctx().pixels_per_point()) {
             painter.image(tex, to_screen(whole), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
         }
-        painter.rect_stroke(to_screen(whole).expand(1.0), 0.0, Stroke::new(1.0, Color32::from_white_alpha(if sel.is_none() { 120 } else { 45 })), StrokeKind::Outside);
+        painter.rect_stroke(to_screen(whole).expand(1.0), 0.0, Stroke::new(1.0_f32, Color32::from_white_alpha(if sel.is_none() { 120 } else { 45 })), StrokeKind::Outside);
 
         let rects: Vec<Option<Rect>> = (0..pv.count()).map(|i| pv.bounds(i)).collect();
         if sel.is_some_and(|i| i >= rects.len()) {
@@ -266,12 +266,12 @@ impl Canvas {
             if let Some(v) = at.filter(|_| self.drag.is_some()) {
                 let s = to_screen(whole);
                 let line = if vertical { [pos2(origin.x + v * zoom, s.top() - 14.0), pos2(origin.x + v * zoom, s.bottom() + 14.0)] } else { [pos2(s.left() - 14.0, origin.y + v * zoom), pos2(s.right() + 14.0, origin.y + v * zoom)] };
-                painter.line_segment(line, Stroke::new(1.0, GUIDE));
+                painter.line_segment(line, Stroke::new(1.0_f32, GUIDE));
             }
         }
         let hover = mouse.filter(|_| self.drag.is_none()).and_then(|p| if grip_at(p).is_some() { None } else { under(p) });
         if let Some((i, r)) = hover.filter(|h| Some(*h) != *sel).and_then(|i| Some((i, rects[i]?))) {
-            painter.rect_stroke(to_screen(r).expand(3.0), 3.0, Stroke::new(1.0, ACCENT.gamma_multiply(0.8)), StrokeKind::Outside);
+            painter.rect_stroke(to_screen(r).expand(3.0), 3.0, Stroke::new(1.0_f32, ACCENT.gamma_multiply(0.8)), StrokeKind::Outside);
             if let Some(title) = titles.get(i) {
                 let at = to_screen(r).left_top() - vec2(3.0, 8.0);
                 let text = painter.layout_no_wrap(title.clone(), egui::FontId::proportional(12.0), Color32::WHITE);
@@ -281,10 +281,10 @@ impl Canvas {
             }
         }
         if let Some(r) = sel.and_then(|i| pv.bounds(i)) {
-            painter.rect_stroke(to_screen(r).expand(5.0), 3.0, Stroke::new(2.0, ACCENT), StrokeKind::Middle);
+            painter.rect_stroke(to_screen(r).expand(5.0), 3.0, Stroke::new(2.0_f32, ACCENT), StrokeKind::Middle);
         }
         for (_, g) in &grips {
-            painter.circle(*g, 6.0, Color32::WHITE, Stroke::new(2.0, ACCENT));
+            painter.circle(*g, 6.0, Color32::WHITE, Stroke::new(2.0_f32, ACCENT));
         }
         let cursor = match self.drag.as_ref().map(|d| d.handle).or_else(|| mouse.and_then(grip_at)) {
             Some(Handle::Move) => Some(egui::CursorIcon::Grabbing),

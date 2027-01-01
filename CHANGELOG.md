@@ -3,6 +3,8 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Changed
+- **New look for the editor**, with the components of [shadcn for egui](https://github.com/FerrisMind/shadcn-rs): buttons, switches, lists, sliders, text fields, menus and dialogs. Every setting is where it was; the background styles are now a grid and the language is chosen directly in *Menu*.
 
 ## [0.12.0] - 2027-01-01
 ### Changed

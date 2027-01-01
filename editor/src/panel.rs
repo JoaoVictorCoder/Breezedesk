@@ -6,6 +6,7 @@ use crate::controls::{self, Opts};
 use crate::fields::{self, Ctx};
 use crate::i18n::t;
 use crate::templates;
+use crate::ui::{self, icon};
 use eframe::egui::{self, RichText};
 use toml_edit::{value, ArrayOfTables, DocumentMut, Item, Table, Value};
 
@@ -183,7 +184,7 @@ fn with_background<R>(doc: &mut DocumentMut, f: impl FnOnce(&mut Table) -> R) ->
 
 fn section(ui: &mut egui::Ui, text: &str) {
     ui.add_space(10.0);
-    ui.label(RichText::new(text).strong());
+    ui.label(ui::strong(text));
     ui.add_space(2.0);
 }
 
@@ -204,16 +205,16 @@ pub fn element(ui: &mut egui::Ui, doc: &mut DocumentMut, i: usize, o: &Opts, ask
         return false;
     };
     let ty = tb.get("type").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    if ui.add(egui::Button::new(t("‹ Voltar ao widget", "‹ Back to the widget")).frame(false)).clicked() {
+    if ui.add(ui::Button::new(t("Voltar ao widget", "Back to the widget")).ghost().icon(icon::CHEVRON_LEFT)).clicked() {
         *ask = Some(Ask::Select(None));
     }
     let name = templates::type_name(&ty);
     ui.heading(if name == "?" { ty.as_str() } else { name });
     ui.horizontal(|ui| {
-        if ui.button(t("Duplicar", "Duplicate")).on_hover_text("Ctrl+D").clicked() {
+        if ui.add(ui::Button::new(t("Duplicar", "Duplicate")).icon(icon::COPY)).on_hover_text("Ctrl+D").clicked() {
             *ask = Some(Ask::Element(i, Op::Duplicate));
         }
-        if ui.button(t("Excluir", "Delete")).on_hover_text(t("Tecla Delete. Ctrl+Z desfaz.", "Delete key. Ctrl+Z undoes it.")).clicked() {
+        if ui.add(ui::Button::new(t("Excluir", "Delete")).icon(icon::TRASH)).on_hover_text(t("Tecla Delete. Ctrl+Z desfaz.", "Delete key. Ctrl+Z undoes it.")).clicked() {
             *ask = Some(Ask::Element(i, Op::Delete));
         }
     });
@@ -226,13 +227,14 @@ pub fn element(ui: &mut egui::Ui, doc: &mut DocumentMut, i: usize, o: &Opts, ask
         changed |= controls::edit_field(ui, tb, ctx, key, o, &id);
     }
     ui.add_space(6.0);
-    egui::CollapsingHeader::new(RichText::new(t("Mais opções", "More options")).strong()).id_salt((&id, "more")).show(ui, |ui| {
+    ui::separator(ui);
+    ui::collapsible(ui, (&id, "more"), t("Mais opções", "More options"), |ui| {
         if n > 1 {
             ui.horizontal(|ui| {
-                if ui.add_enabled(i + 1 < n, egui::Button::new(t("Trazer para frente", "Bring forward"))).clicked() {
+                if ui.add_enabled(i + 1 < n, ui::Button::new(t("Para frente", "Forward")).icon(icon::FRONT)).clicked() {
                     *ask = Some(Ask::Element(i, Op::Front));
                 }
-                if ui.add_enabled(i > 0, egui::Button::new(t("Mandar para trás", "Send back"))).clicked() {
+                if ui.add_enabled(i > 0, ui::Button::new(t("Para trás", "Backward")).icon(icon::BACK)).clicked() {
                     *ask = Some(Ask::Element(i, Op::Back));
                 }
             });
@@ -253,14 +255,17 @@ pub fn widget(ui: &mut egui::Ui, doc: &mut DocumentMut, o: &Opts, new_var: &mut 
     changed |= controls::edit_field(ui, doc.as_table_mut(), Ctx::Widget, "name", o, "widget");
 
     section(ui, t("Estilo do fundo", "Background style"));
-    ui.horizontal_wrapped(|ui| {
-        for (style, label) in [(Style::Dark, t("Escuro", "Dark")), (Style::Light, t("Claro", "Light")), (Style::Glass, t("Vidro", "Glass")), (Style::None, t("Sem fundo", "None"))] {
-            if ui.button(label).clicked() {
-                apply_style(doc, style);
-                changed = true;
+    let half = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
+    for pair in [[(Style::Dark, icon::MOON, t("Escuro", "Dark")), (Style::Light, icon::SUN, t("Claro", "Light"))], [(Style::Glass, icon::DROPLETS, t("Vidro", "Glass")), (Style::None, icon::BAN, t("Sem fundo", "None"))]] {
+        ui.horizontal(|ui| {
+            for (style, c, label) in pair {
+                if ui.add(ui::Button::new(label).icon(c).width(half)).clicked() {
+                    apply_style(doc, style);
+                    changed = true;
+                }
             }
-        }
-    });
+        });
+    }
     ui.add_space(4.0);
     let has = doc.get("background").is_some_and(|i| i.is_table() || i.is_inline_table());
     let simple = ["color", "radius"];
@@ -273,7 +278,7 @@ pub fn widget(ui: &mut egui::Ui, doc: &mut DocumentMut, o: &Opts, new_var: &mut 
 
     section(ui, t("Partes do widget", "Parts of the widget"));
     if !titles.is_empty() {
-        egui::Frame::NONE.fill(ui.visuals().faint_bg_color).corner_radius(8.0).inner_margin(4.0).show(ui, |ui| {
+        ui::card(ui, |ui| {
             egui::ScrollArea::vertical().id_salt("parts").max_height(190.0).auto_shrink([false, true]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 for (i, title) in titles.iter().enumerate() {
@@ -285,20 +290,21 @@ pub fn widget(ui: &mut egui::Ui, doc: &mut DocumentMut, o: &Opts, new_var: &mut 
         });
         ui.add_space(2.0);
     }
-    if ui.button(t("+ Adicionar", "+ Add")).clicked() {
+    if ui.add(ui::Button::new(t("Adicionar", "Add")).icon(icon::PLUS)).clicked() {
         *ask = Some(Ask::AddElement);
     }
 
     ui.add_space(6.0);
-    egui::CollapsingHeader::new(RichText::new(t("Mais opções", "More options")).strong()).id_salt("widget-more").show(ui, |ui| {
+    ui::separator(ui);
+    ui::collapsible(ui, "widget-more", t("Mais opções", "More options"), |ui| {
         changed |= controls::edit_table(ui, doc.as_table_mut(), Ctx::Widget, fields::WIDGET_KEYS, &["name", "opacity"], o, "widget");
         if has {
-            egui::CollapsingHeader::new(t("Fundo", "Background")).show(ui, |ui| {
+            ui::collapsible(ui, "background", t("Fundo", "Background"), |ui| {
                 changed |= with_background(doc, |bg| controls::edit_table(ui, bg, Ctx::Background, fields::BACKGROUND_KEYS, &simple, o, "background"));
             });
         }
-        egui::CollapsingHeader::new(t("Variáveis", "Variables")).show(ui, |ui| changed |= variables(ui, doc, new_var));
-        egui::CollapsingHeader::new(t("Dados da internet", "Internet data")).show(ui, |ui| changed |= internet(ui, doc, o));
+        ui::collapsible(ui, "variables", t("Variáveis", "Variables"), |ui| changed |= variables(ui, doc, new_var));
+        ui::collapsible(ui, "internet", t("Dados da internet", "Internet data"), |ui| changed |= internet(ui, doc, o));
     });
     changed
 }
@@ -310,10 +316,10 @@ fn variables(ui: &mut egui::Ui, doc: &mut DocumentMut, new_var: &mut String) -> 
         changed |= controls::edit_plain_table(ui, vars, "variables");
     }
     ui.horizontal(|ui| {
-        ui.add(egui::TextEdit::singleline(new_var).hint_text(t("nome da variável", "variable name")).desired_width(150.0));
+        ui::input(ui, "new-variable", new_var, 150.0, t("nome da variável", "variable name"));
         let name = new_var.trim().to_string();
         let exists = doc.get("variables").and_then(|i| i.as_table()).is_some_and(|v| v.contains_key(&name));
-        if ui.add_enabled(!name.is_empty() && !exists, egui::Button::new(t("+ Adicionar", "+ Add"))).clicked() {
+        if ui.add_enabled(!name.is_empty() && !exists, ui::Button::new(t("Adicionar", "Add")).icon(icon::PLUS)).clicked() {
             if !doc.contains_key("variables") {
                 doc["variables"] = Item::Table(Table::new());
             }
@@ -335,18 +341,20 @@ fn internet(ui: &mut egui::Ui, doc: &mut DocumentMut, o: &Opts) -> bool {
         for (i, tb) in aot.iter_mut().enumerate() {
             ui.push_id(("web", i), |ui| {
                 changed |= controls::edit_table(ui, tb, Ctx::Web, fields::WEB_KEYS, &[], o, &format!("web-{i}"));
-                if ui.small_button(t("Remover esta fonte", "Remove this source")).clicked() {
+                if ui.add(ui::Button::new(t("Remover esta fonte", "Remove this source")).icon(icon::TRASH)).clicked() {
                     remove = Some(i);
                 }
             });
-            ui.separator();
+            ui.add_space(6.0);
+            ui::separator(ui);
+            ui.add_space(6.0);
         }
         if let Some(i) = remove {
             aot.remove(i);
             changed = true;
         }
     }
-    if ui.button(t("+ Adicionar fonte de dados", "+ Add data source")).clicked() {
+    if ui.add(ui::Button::new(t("Adicionar fonte de dados", "Add data source")).icon(icon::PLUS)).clicked() {
         if !doc.contains_key("web") {
             doc["web"] = Item::ArrayOfTables(ArrayOfTables::new());
         }
