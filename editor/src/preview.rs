@@ -3,6 +3,7 @@
 //!
 //! Clicks are never run here, and nothing a widget saves is read or written.
 
+use crate::geometry::Shape;
 use breezedesk_engine::config::WidgetConfig;
 use breezedesk_engine::metrics::Metrics;
 use breezedesk_engine::render::{self, Fonts, Images, Layer};
@@ -16,6 +17,9 @@ use toml_edit::DocumentMut;
 
 /// Largest texture side, in pixels (a widget file can ask for any size).
 const MAX_SIDE: f32 = 4096.0;
+/// Zoomed in closer than this many pixels, the picture is just enlarged:
+/// drawing it all every time would be slow.
+const MAX_AREA: f32 = 5_000_000.0;
 
 /// Reads a widget the way Breezedesk does. The error is Breezedesk's own message.
 pub fn parse(text: &str, dir: &Path) -> Result<WidgetConfig, String> {
@@ -135,10 +139,18 @@ impl Preview {
         self.live.as_ref().map(|d| egui::vec2(d.w.cfg.width as f32, d.w.cfg.height as f32)).filter(|s| s.x > 0.0 && s.y > 0.0)
     }
 
-    /// Where element `i` was drawn, in widget coordinates.
-    pub fn bounds(&self, i: usize) -> Option<egui::Rect> {
-        let b = self.live.as_ref()?.w.states.get(i)?.bounds?;
-        Some(egui::Rect::from_min_max(egui::pos2(b.left(), b.top()), egui::pos2(b.right(), b.bottom())))
+    /// Where element `i` was drawn, in widget coordinates, and how it is turned now.
+    pub fn shape(&self, i: usize) -> Option<Shape> {
+        let w = &self.live.as_ref()?.w;
+        let b = w.states.get(i)?.bounds?;
+        let mut s = Shape::flat(egui::Rect::from_min_max(egui::pos2(b.left(), b.top()), egui::pos2(b.right(), b.bottom())));
+        let el = w.cfg.elements.get(i)?;
+        if let Some(r) = &el.rotate {
+            let deg = r.eval(&w.ctx(&self.m, &self.web)).num() as f32;
+            s.angle = if deg.is_finite() { deg } else { 0.0 };
+            s.center = el.rotate_center.map_or(s.center, |[x, y]| egui::pos2(x, y));
+        }
+        Some(s)
     }
 
     /// A text as the widget shows it now (`{cpu}%` → `12%`).
@@ -155,7 +167,7 @@ impl Preview {
     pub fn texture(&mut self, ctx: &egui::Context, scale: f32) -> Option<egui::TextureId> {
         let size = self.size()?;
         let d = self.live.as_mut()?;
-        let scale = scale.min(MAX_SIDE / size.x.max(size.y));
+        let scale = scale.min(MAX_SIDE / size.x.max(size.y)).min((MAX_AREA / (size.x * size.y)).sqrt());
         if self.download_at.is_some_and(|t| Instant::now() >= t) {
             self.download_at = None;
             self.web.set_jobs(d.w.web_jobs(&self.m, &self.web));

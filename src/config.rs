@@ -1,6 +1,7 @@
 //! Widget file format (TOML).
 
 use crate::expr::{self, Ast, Template};
+use crate::path::PathData;
 use serde::{Deserialize, Deserializer};
 use std::path::{Path, PathBuf};
 
@@ -244,6 +245,18 @@ pub enum Kind {
         #[serde(default = "one")]
         border_width: f32,
     },
+    /// Any shape: lines and curves, as in an SVG path. `d` is relative to `x`/`y`.
+    Path {
+        x: f32,
+        y: f32,
+        d: PathData,
+        /// Fills the inside (optional; white if there is no border either).
+        color: Option<ColorSpec>,
+        /// Color of the line (optional).
+        border: Option<ColorSpec>,
+        #[serde(default = "one")]
+        border_width: f32,
+    },
     Bar {
         x: f32,
         y: f32,
@@ -475,6 +488,7 @@ impl Element {
                     b.names(f);
                 }
             }
+            Kind::Path { color, border, .. } => color.iter().chain(border).for_each(|c| c.names(f)),
             Kind::Bar { value, min, max, color, background, .. }
             | Kind::Ring { value, min, max, color, background, .. } => {
                 e(value, f);
@@ -754,6 +768,7 @@ mod tests {
             "[[element]]\ntype = 'nope'\nx = 0\ny = 0",
             "[[element]]\ntype = 'text'\nx = 0\ny = 0\ntext = '{1 +}'",
             "[[element]]\ntype = 'text'\nx = 0\ny = 0\ntext = 'a'\ncolor = '#12'",
+            "[[element]]\ntype = 'path'\nx = 0\ny = 0\nd = 'M0 0 L'",
             "z = 'above'",
         ] {
             assert!(load(s).is_err(), "{s}");
@@ -807,6 +822,7 @@ mod tests {
         for (el, want) in [
             ("type = 'text'\ntext = '{a}'\ncolor = 'b'", "a b"),
             ("type = 'rect'\nw = 1\nh = 1\ncolor = 'a'\nborder = 'b'", "a b"),
+            ("type = 'path'\nd = 'M0 0L1 1'\ncolor = 'a'\nborder = 'b'", "a b"),
             ("type = 'bar'\nw = 1\nh = 1\nvalue = 'a'\nmin = 'b'\nmax = 'c'\ncolor = 'd'\nbackground = 'e'", "a b c d e"),
             ("type = 'ring'\nradius = 1\nvalue = 'a'\nmin = 'b'\nmax = 'c'\ncolor = 'd'\nbackground = 'e'", "a b c d e"),
             ("type = 'graph'\nw = 1\nh = 1\nvalue = 'a'\nmin = 'b'\nmax = 'c'\ncolor = 'd'\nfill = 'e'", "a b c d e"),

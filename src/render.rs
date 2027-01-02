@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tiny_skia::{
-    FillRule, FilterQuality, LineCap, Mask, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Rect, Stroke, Transform,
+    FillRule, FilterQuality, LineCap, LineJoin, Mask, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Rect, Stroke, Transform,
 };
 
 // ------------------------------------------------------------------ fonts
@@ -501,6 +501,26 @@ impl Painter<'_> {
                     fill(pm, &path, color(c), t);
                     if let Some(bc) = border {
                         stroke(pm, &path, bc.resolve(ctx), *border_width, LineCap::Butt, t);
+                    }
+                    Some(b)
+                }
+                Kind::Path { x, y, d, color: c, border, border_width } => {
+                    let path = d.build(*x, *y)?;
+                    let b = path.compute_tight_bounds()?;
+                    // A straight line has no height: as thick as it is drawn, to be found by the mouse.
+                    let (px, py) = (((border_width - b.width()) / 2.0).max(0.0), ((border_width - b.height()) / 2.0).max(0.0));
+                    let b = Rect::from_ltrb(b.left() - px, b.top() - py, b.right() + px, b.bottom() + py)?;
+                    let t = self.rotation(el, b);
+                    match (c, border) {
+                        (Some(c), _) => fill(pm, &path, color(c), t),
+                        (None, None) => fill(pm, &path, color(&ColorSpec::Static(Rgba::WHITE)), t),
+                        _ => {}
+                    }
+                    if let Some(bc) = border.as_ref().filter(|_| *border_width > 0.0) {
+                        // A line without a filling is the element: it takes the hover color.
+                        let bc = if c.is_none() { color(bc) } else { bc.resolve(ctx) };
+                        let s = Stroke { width: *border_width, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };
+                        pm.stroke_path(&path, &paint(bc), &s, t, None);
                     }
                     Some(b)
                 }
@@ -1090,6 +1110,27 @@ mod tests {
         assert_eq!((s.at(50, 25), s.at(25, 50)), (RED, NONE));
         let s = Scene::new(&format!("{rect}rotate = 90\nrotate_center = [20, 45]"), 1.0);
         assert_eq!((s.at(15, 70), s.at(50, 50)), (RED, NONE));
+    }
+
+    #[test]
+    fn paths_fill_and_stroke() {
+        let p = |s: &str| Scene::new(&format!("[[element]]\ntype = 'path'\nx = 20\ny = 20\n{s}"), 1.0);
+        let s = p("d = 'M0 0H40V40H0Z'\ncolor = '#FF0000'\nborder = '#0000FF'\nborder_width = 4");
+        assert_eq!((s.at(40, 40), s.at(20, 40), s.at(70, 40)), (RED, BLUE, NONE));
+        assert_eq!(s.bounds(0), Rect::from_xywh(20.0, 20.0, 40.0, 40.0).unwrap());
+        // Only a line: nothing inside. Without colors: white.
+        assert_eq!(p("d = 'M0 0H40V40H0Z'\nborder = '#0000FF'").at(40, 40), NONE);
+        assert_eq!(p("d = 'M0 0H40V40H0Z'").at(40, 40), [255; 4]);
+        // The curve counts, not its control points; a flat line can still be clicked.
+        assert!((p("d = 'M0 0C0 40 40 40 40 0'").bounds(0).height() - 30.0).abs() < 0.1);
+        let line = p("d = 'M0 0H40'\nborder = '#FF0000'\nborder_width = 6");
+        assert_eq!((line.bounds(0), line.at(40, 18)), (Rect::from_xywh(20.0, 17.0, 40.0, 6.0).unwrap(), RED));
+        // Nothing to draw, far away or thin: no harm.
+        for d in ["M1 1", "M0 0Z", "M0 0L0 0", "M-100000 -100000L100000 100000L-100000 99999Z", "M0 0L0.00001 0Z"] {
+            for more in ["", "border = '#FF0000'", "border = '#FF0000'\nborder_width = 1e9\nrotate = 30", "border = '#FF0000'\nborder_width = -4"] {
+                p(&format!("d = '{d}'\n{more}"));
+            }
+        }
     }
 
     #[test]

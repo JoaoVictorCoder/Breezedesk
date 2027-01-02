@@ -43,6 +43,46 @@ pub mod icon {
     pub const REFRESH: char = '\u{e145}';
     pub const LOG: char = '\u{e45f}';
     pub const MONITOR: char = '\u{e11d}';
+    pub const POINTER: char = '\u{e1c3}';
+    pub const SQUARE: char = '\u{e167}';
+    pub const CIRCLE: char = '\u{e076}';
+    pub const SLASH: char = '\u{e51d}';
+    pub const PEN: char = '\u{e131}';
+    pub const TYPE: char = '\u{e198}';
+    pub const SPLINE: char = '\u{e38b}';
+    pub const MINUS: char = '\u{e11c}';
+    pub const MAXIMIZE: char = '\u{e112}';
+    pub const GRID: char = '\u{e0e9}';
+    pub const LOCK: char = '\u{e10b}';
+    pub const UNLOCK: char = '\u{e10c}';
+    pub const PASTE: char = '\u{e3e8}';
+    pub const COPY_PLUS: char = '\u{e3fd}';
+    pub const KEYBOARD: char = '\u{e284}';
+    pub const ALIGN_LEFT: char = '\u{e271}';
+    pub const ALIGN_CENTER: char = '\u{e26d}';
+    pub const ALIGN_RIGHT: char = '\u{e26f}';
+    pub const ALIGN_TOP: char = '\u{e270}';
+    pub const ALIGN_MIDDLE: char = '\u{e26c}';
+    pub const ALIGN_BOTTOM: char = '\u{e26e}';
+    pub const SPREAD_X: char = '\u{e03c}';
+    pub const SPREAD_Y: char = '\u{e27e}';
+    pub const FLIP_X: char = '\u{e35d}';
+    pub const FLIP_Y: char = '\u{e35f}';
+    pub const IMAGE: char = '\u{e0f6}';
+    pub const GRAPH: char = '\u{e2a5}';
+    pub const GAUGE: char = '\u{e1bf}';
+    pub const CALENDAR: char = '\u{e063}';
+    pub const FIELD: char = '\u{e265}';
+    pub const SPECTRUM: char = '\u{e068}';
+    pub const BAR: char = '\u{e376}';
+
+    /// All of them, to check the font.
+    #[cfg(test)]
+    pub const ALL: &[char] = &[
+        PLUS, UNDO, REDO, SAVE, COPY, TRASH, MENU, CHEVRON_DOWN, CHEVRON_RIGHT, CHEVRON_LEFT, X, FRONT, BACK, FOLDER, FILE_CODE, PACKAGE, INFO, WARNING, GALLERY, SUN, MOON, DROPLETS, BAN, EYE, EYE_OFF,
+        PLAY, POWER, REFRESH, LOG, MONITOR, POINTER, SQUARE, CIRCLE, SLASH, PEN, TYPE, SPLINE, MINUS, MAXIMIZE, GRID, LOCK, UNLOCK, PASTE, COPY_PLUS, KEYBOARD, ALIGN_LEFT, ALIGN_CENTER, ALIGN_RIGHT, ALIGN_TOP,
+        ALIGN_MIDDLE, ALIGN_BOTTOM, SPREAD_X, SPREAD_Y, FLIP_X, FLIP_Y, IMAGE, GRAPH, GAUGE, CALENDAR, FIELD, SPECTRUM, BAR,
+    ];
 }
 
 static THEME: LazyLock<sc::Theme> = LazyLock::new(sc::Theme::default);
@@ -233,6 +273,32 @@ pub fn clear_button(ui: &mut Ui, tip: &str) -> Response {
     }
     paint_icon(ui.painter(), icon::X, rect.center(), 14.0, if hot { palette().foreground } else { palette().muted_foreground });
     named(ui, r, WidgetType::Button, tip).on_hover_text(tip)
+}
+
+/// A square button of a tool bar: pressed while `on`.
+pub fn tool_button(ui: &mut Ui, c: char, on: bool, tip: &str) -> Response {
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(32.0, 32.0), egui::Sense::click());
+    let p = palette();
+    let (fill, ink) = if on { (p.primary, p.primary_foreground) } else if r.hovered() || r.has_focus() { (p.accent, p.foreground) } else { (Color32::TRANSPARENT, p.foreground) };
+    ui.painter().rect_filled(rect, 6.0, fill);
+    paint_icon(ui.painter(), c, rect.center(), 17.0, if ui.is_enabled() { ink } else { p.muted_foreground });
+    let enabled = ui.is_enabled();
+    r.widget_info(|| WidgetInfo::selected(WidgetType::Button, enabled, on, tip));
+    r.on_hover_text(tip)
+}
+
+fn focus_id() -> egui::Id {
+    egui::Id::new("focus-text")
+}
+
+/// The text of the selected element should be ready to type in.
+pub fn focus_text(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.insert_temp(focus_id(), true));
+}
+
+/// Whether that was asked for since the last time.
+pub fn wants_text(ctx: &egui::Context) -> bool {
+    ctx.data_mut(|d| d.remove_temp::<bool>(focus_id())).is_some()
 }
 
 pub fn switch(ui: &mut Ui, on: &mut bool, name: &str) -> Response {
@@ -430,12 +496,6 @@ pub fn collapsible(ui: &mut Ui, id: impl std::hash::Hash, title: &str, add: impl
     ui.data_mut(|d| d.insert_temp(id, open));
 }
 
-/// A box with a border around a group of things.
-pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let p = palette();
-    egui::Frame::NONE.fill(p.card).stroke(Stroke::new(1.0_f32, p.border)).corner_radius(8.0).inner_margin(4.0).show(ui, add).inner
-}
-
 /// Something is wrong: what, and the details.
 pub fn alert(ui: &mut Ui, title: &str, details: &str) {
     let p = palette();
@@ -503,8 +563,7 @@ mod tests {
     fn icons_are_in_the_font() {
         let ctx = context();
         frame(&ctx, vec![], |ui| {
-            use icon::*;
-            for c in [PLUS, UNDO, REDO, SAVE, COPY, TRASH, MENU, CHEVRON_DOWN, CHEVRON_RIGHT, CHEVRON_LEFT, X, FRONT, BACK, FOLDER, FILE_CODE, PACKAGE, INFO, WARNING, GALLERY, SUN, MOON, DROPLETS, BAN, EYE, EYE_OFF, PLAY, POWER, REFRESH, LOG, MONITOR] {
+            for &c in icon::ALL {
                 assert!(ui.fonts_mut(|f| f.has_glyph(&FontId::new(14.0, icons()), c)), "{:x}", c as u32);
             }
         });

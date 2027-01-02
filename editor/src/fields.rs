@@ -176,6 +176,12 @@ pub fn info(ctx: Ctx, key: &str) -> Option<Field> {
         (Ctx::Element("bar" | "ring"), "color") => f(t("Cor do preenchimento", "Fill color"), "", Look, Color),
         (Ctx::Element("graph"), "color") => f(t("Cor da linha", "Line color"), "", Look, Color),
         (Ctx::Element("calendar"), "color") => f(t("Cor dos dias", "Day color"), "", Look, Color),
+        (Ctx::Element("path"), "d") => req(f(t("Desenho", "Drawing"), t("Pontos e curvas, como o \"d\" de um path SVG. Mais fácil: dois cliques na forma para editar os pontos.", "Points and curves, like the \"d\" of an SVG path. Easier: double-click the shape to edit its points."), Advanced, Plain)),
+        (Ctx::Element("path"), "color") => f(t("Preenchimento", "Fill"), "", Look, Color),
+        (Ctx::Element("path"), "border") => f(t("Cor da linha", "Line color"), "", Look, Color),
+        (Ctx::Element("path"), "border_width") => f(t("Espessura da linha", "Line width"), "", Look, Float),
+        (Ctx::Element(_), "name") => f(t("Nome na lista de camadas", "Name in the layers list"), t("Só para você se achar no editor: não aparece no widget.", "Just to find your way in the editor: not shown in the widget."), Advanced, Plain),
+        (Ctx::Element(_), "locked") => f(t("Travado no editor", "Locked in the editor"), t("O mouse não seleciona nem move este elemento no desenho.", "The mouse does not select or move this element in the picture."), Advanced, Bool),
         (Ctx::Element("rect"), "color") => req(f(t("Cor", "Color"), "", Look, Color)),
         (Ctx::Element(_), "color") => f(t("Cor", "Color"), "", Look, Color),
         (Ctx::Element(_), "background") => f(t("Cor do trilho", "Track color"), t("Cor da parte vazia.", "Color of the empty part."), Look, Color),
@@ -236,7 +242,7 @@ pub const BACKGROUND_KEYS: &[&str] = &["color", "radius", "border", "border_widt
 pub const WEB_KEYS: &[&str] = &["name", "url", "interval", "format"];
 pub const COMMON_KEYS: &[&str] = &[
     "on_click", "on_right_click", "on_middle_click", "on_scroll_up", "on_scroll_down", "hover_color", "visible", "rotate",
-    "rotate_center", "animate",
+    "rotate_center", "animate", "name", "locked",
 ];
 
 /// The settings of each element type, in display order.
@@ -244,6 +250,7 @@ pub fn type_keys(t: &str) -> &'static [&'static str] {
     match t {
         "text" => &["text", "x", "y", "size", "color", "align", "bold", "italic", "font", "wrap", "max_lines"],
         "rect" => &["x", "y", "w", "h", "color", "radius", "border", "border_width"],
+        "path" => &["d", "x", "y", "color", "border", "border_width"],
         "bar" => &["value", "max", "x", "y", "w", "h", "color", "background", "radius", "vertical", "min"],
         "graph" => &["value", "max", "x", "y", "w", "h", "color", "fill", "line_width", "min", "step"],
         "ring" => &["value", "max", "x", "y", "radius", "thickness", "color", "background", "sweep", "round_caps", "min", "start"],
@@ -282,7 +289,7 @@ pub fn engine_default(ctx: Ctx, key: &str) -> Option<Value> {
         (Ctx::Element(t), k) => match (t, k) {
             ("text" | "calendar" | "input", "size") => 14i64.into(),
             ("rect", "radius") | ("bar" | "image" | "spectrum" | "input", "radius") => 0i64.into(),
-            ("rect" | "input", "border_width") => 1i64.into(),
+            ("rect" | "input" | "path", "border_width") => 1i64.into(),
             ("text" | "bar" | "graph" | "ring" | "spectrum" | "calendar" | "input", "color") => white(),
             ("calendar", "today_text") => white(),
             ("text", "align") => "left".into(),
@@ -307,6 +314,7 @@ pub fn engine_default(ctx: Ctx, key: &str) -> Option<Value> {
             ("calendar", "today_color") => "#5AC8FA".into(),
             ("calendar", "offset") => 0i64.into(),
             (_, "animate") => 0i64.into(),
+            (_, "locked") => false.into(),
             _ => return None,
         },
         _ => return None,
