@@ -1,81 +1,81 @@
 [
   {
-    "id": "pomodoro", "category": "productivity", "author": "JoaoVictorCoder", "needs": "0.10",
+    "id": "pomodoro", "category": "productivity", "author": "JoaoVictorCoder", "needs": "0.10", "preview": "site/img/{lang}/pomodoro.webp",
     "title": { "en": "Pomodoro", "pt": "Pomodoro" },
     "description": { "en": "Focus and break timer. It flashes when time is up, and keeps counting after a restart.", "pt": "Cronômetro de foco e pausa. Pisca quando o tempo acaba e continua contando depois de reiniciar." }
   },
   {
-    "id": "todo", "category": "productivity", "author": "JoaoVictorCoder", "needs": "0.10", "widget": "widgets/todo.toml", "preview": "site/img/todo.png",
+    "id": "todo", "category": "productivity", "author": "JoaoVictorCoder", "needs": "0.10", "widget": "widgets/todo.toml", "preview": "site/img/{lang}/todo.webp",
     "title": { "en": "To-do list", "pt": "Lista de tarefas" },
     "description": { "en": "Type a task, press Enter, click it when it is done. The list is remembered.", "pt": "Digite a tarefa, aperte Enter e clique nela quando terminar. A lista fica guardada." }
   },
   {
-    "id": "notes", "category": "productivity", "author": "JoaoVictorCoder", "needs": "0.10",
+    "id": "notes", "category": "productivity", "author": "JoaoVictorCoder", "needs": "0.10", "preview": "site/img/{lang}/notes.webp",
     "title": { "en": "Notes", "pt": "Notas" },
     "description": { "en": "A sticky note to write on, right on the desktop.", "pt": "Um bloquinho para escrever direto na área de trabalho." }
   },
   {
-    "id": "countdown", "category": "time", "author": "JoaoVictorCoder", "needs": "0.10",
+    "id": "countdown", "category": "time", "author": "JoaoVictorCoder", "needs": "0.10", "preview": "site/img/{lang}/countdown.webp",
     "title": { "en": "Countdown", "pt": "Contagem regressiva" },
     "description": { "en": "Days left to a trip, a birthday or the New Year. Click Edit to choose the date.", "pt": "Quantos dias faltam para a viagem, o aniversário ou o Ano-Novo. Clique em Edit para escolher a data." }
   },
   {
-    "id": "world-clock", "category": "time", "author": "JoaoVictorCoder", "needs": "0.10",
+    "id": "world-clock", "category": "time", "author": "JoaoVictorCoder", "needs": "0.10", "preview": "site/img/{lang}/world-clock.webp",
     "title": { "en": "World clock", "pt": "Relógio mundial" },
     "description": { "en": "The time in up to 5 cities, with daylight saving time and day or night colors.", "pt": "A hora em até 5 cidades, com horário de verão e cores para dia e noite." }
   },
   {
-    "id": "currency", "category": "info", "author": "JoaoVictorCoder", "needs": "0.10",
+    "id": "currency", "category": "info", "author": "JoaoVictorCoder", "needs": "0.10", "preview": "site/img/{lang}/currency.webp",
     "title": { "en": "Currencies and crypto", "pt": "Moedas e cripto" },
     "description": { "en": "Dollar, euro, pound, Bitcoin and Ethereum in your currency, with the latest change.", "pt": "Dólar, euro, libra, Bitcoin e Ethereum na sua moeda, com a última variação." }
   },
   {
-    "id": "weather", "category": "info", "author": "JoaoVictorCoder", "widget": "widgets/weather.toml", "preview": "site/img/weather.png",
+    "id": "weather", "category": "info", "author": "JoaoVictorCoder", "widget": "widgets/weather.toml", "preview": "site/img/{lang}/weather.webp",
     "title": { "en": "Weather", "pt": "Clima" },
     "description": { "en": "Current weather, high and low for your city, from Open-Meteo.", "pt": "Tempo agora, máxima e mínima da sua cidade, pelo Open-Meteo." }
   },
   {
-    "id": "news", "category": "info", "author": "JoaoVictorCoder", "widget": "widgets/news.toml", "preview": "site/img/news.png",
+    "id": "news", "category": "info", "author": "JoaoVictorCoder", "widget": "widgets/news.toml", "preview": "site/img/{lang}/news.webp",
     "title": { "en": "News", "pt": "Notícias" },
     "description": { "en": "Headlines from any RSS feed. Click one to read it.", "pt": "Manchetes de qualquer feed RSS. Clique em uma para ler." }
   },
   {
-    "id": "clock", "category": "time", "author": "JoaoVictorCoder", "widget": "widgets/clock.toml", "preview": "site/img/clock.png",
+    "id": "clock", "category": "time", "author": "JoaoVictorCoder", "widget": "widgets/clock.toml", "preview": "site/img/{lang}/clock.webp",
     "title": { "en": "Clock", "pt": "Relógio" },
     "description": { "en": "Digital clock and date on blurred glass.", "pt": "Relógio digital e data sobre vidro desfocado." }
   },
   {
-    "id": "analog-clock", "category": "time", "author": "JoaoVictorCoder", "widget": "widgets/analog-clock.toml", "preview": "site/img/analog-clock.png",
+    "id": "analog-clock", "category": "time", "author": "JoaoVictorCoder", "widget": "widgets/analog-clock.toml", "preview": "site/img/{lang}/analog-clock.webp",
     "title": { "en": "Analog clock", "pt": "Relógio analógico" },
     "description": { "en": "A simple clock face with a second hand.", "pt": "Um mostrador simples, com ponteiro de segundos." }
   },
   {
-    "id": "calendar", "category": "time", "author": "JoaoVictorCoder", "widget": "widgets/calendar.toml", "preview": "site/img/calendar.png",
+    "id": "calendar", "category": "time", "author": "JoaoVictorCoder", "widget": "widgets/calendar.toml", "preview": "site/img/{lang}/calendar.webp",
     "title": { "en": "Calendar", "pt": "Calendário" },
     "description": { "en": "The month in your language. Scroll to see the others.", "pt": "O mês no seu idioma. Role para ver os outros." }
   },
   {
-    "id": "system", "category": "system", "author": "JoaoVictorCoder", "widget": "widgets/system.toml", "preview": "site/img/system.png",
+    "id": "system", "category": "system", "author": "JoaoVictorCoder", "widget": "widgets/system.toml", "preview": "site/img/{lang}/system.webp",
     "title": { "en": "System monitor", "pt": "Monitor do sistema" },
     "description": { "en": "CPU graph, memory, GPU, disk, temperatures and network.", "pt": "Gráfico da CPU, memória, GPU, disco, temperaturas e rede." }
   },
   {
-    "id": "gauges", "category": "system", "author": "JoaoVictorCoder", "widget": "widgets/gauges.toml", "preview": "site/img/gauges.png",
+    "id": "gauges", "category": "system", "author": "JoaoVictorCoder", "widget": "widgets/gauges.toml", "preview": "site/img/{lang}/gauges.webp",
     "title": { "en": "Gauges", "pt": "Medidores" },
-    "description": { "en": "How busy the PC is, in three rings.", "pt": "O uso do PC em três anéis." }
+    "description": { "en": "CPU, RAM, GPU and disk in rings.", "pt": "CPU, RAM, GPU e disco em anéis." }
   },
   {
-    "id": "processes", "category": "system", "author": "JoaoVictorCoder", "widget": "widgets/processes.toml", "preview": "site/img/processes.png",
+    "id": "processes", "category": "system", "author": "JoaoVictorCoder", "widget": "widgets/processes.toml", "preview": "site/img/{lang}/processes.webp",
     "title": { "en": "Top processes", "pt": "Processos" },
     "description": { "en": "The programs using the most CPU, every core, and your ping.", "pt": "Os programas que mais usam a CPU, cada núcleo e o seu ping." }
   },
   {
-    "id": "media", "category": "media", "author": "JoaoVictorCoder", "widget": "widgets/media.toml", "preview": "site/img/media.png",
+    "id": "media", "category": "media", "author": "JoaoVictorCoder", "widget": "widgets/media.toml", "preview": "site/img/{lang}/media.webp",
     "title": { "en": "Now playing", "pt": "Tocando agora" },
     "description": { "en": "Song, cover, buttons and a visualizer, for Spotify, browsers and other players.", "pt": "Música, capa, botões e visualizador, para Spotify, navegadores e outros players." }
   },
   {
-    "id": "launcher", "category": "productivity", "author": "JoaoVictorCoder", "widget": "widgets/launcher.toml", "preview": "site/img/launcher.png",
+    "id": "launcher", "category": "productivity", "author": "JoaoVictorCoder", "widget": "widgets/launcher.toml", "preview": "site/img/{lang}/launcher.webp",
     "title": { "en": "Launcher", "pt": "Atalhos" },
     "description": { "en": "Buttons that open your apps, folders and sites.", "pt": "Botões que abrem seus programas, pastas e sites." }
   }

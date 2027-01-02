@@ -5,7 +5,7 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ["site/**", "gallery/**", "widgets/**", "scripts/gallery.py", ".github/workflows/pages.yml"]
+    paths: ["site/**", "gallery/**", "widgets/**", "scripts/gallery.py", "scripts/pages.py", "scripts/pages-pt.json", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -27,6 +27,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build the widget gallery
         run: python3 scripts/gallery.py
+      - name: Build the Portuguese pages
+        run: python3 scripts/pages.py
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

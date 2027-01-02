@@ -10,7 +10,7 @@ Repository: `JoaoVictorCoder/Breezedesk`. License MIT. Maintainer: Joao (JoaoVic
 ## Language
 - Code, comments, commit messages, README, CHANGELOG and PR descriptions are in **English**.
 - Talk to Joao in **Portuguese (pt-BR)**.
-- The website and the editor UI are bilingual (EN/PT): every user-facing string in `site/` and in the editor (`editor/src/i18n.rs`) needs both, in natural pt-BR.
+- The website and the editor UI are bilingual (EN/PT): every user-facing string in `site/` (Portuguese in `scripts/pages-pt.json`) and in the editor (`editor/src/i18n.rs`) needs both, in natural pt-BR.
 
 ## Layout
 Cargo workspace with three crates: the app (`.`), the engine it shares with the editor (`engine/`, whose code is in `src/`) and the editor (`editor/`).
@@ -41,8 +41,8 @@ Cargo workspace with three crates: the app (`.`), the engine it shares with the 
 | `widgets/` | Bundled example widgets. `config::tests::examples_parse` parses all of them |
 | `gallery/` | Widgets offered on the website but not built into the app, and `gallery.json`, the list of everything the gallery shows (bundled widgets too). `config::tests::gallery_works` runs them all |
 | `installer/` | Windows NSIS installer, icon, manifest; `installer/linux/install.sh` |
-| `scripts/` | `next-version.sh`, `package.sh` (Windows), `package-linux.sh`, `gallery.py` (builds `site/gallery/`: packages, pictures, list. Not committed) |
-| `site/` | Static website: `index.html`, `gallery.html` + `gallery.js`, `style.css`, `app.js` (EN/PT translations, demo widgets, playground) |
+| `scripts/` | `next-version.sh`, `package.sh` (Windows), `package-linux.sh`, `gallery.py` (builds `site/gallery/`: packages, pictures, list. Not committed), `pages.py` (builds `site/pt/`, the Portuguese pages, from the English ones and `pages-pt.json`. Not committed) |
+| `site/` | Static website: `index.html`, `gallery.html` + `gallery.js`, one page each for Windows 11, Linux and Rainmeter users, `style.css`, `app.js` (example desktop, playground), `img/en` and `img/pt` (widgets and editor with sample data). The pages are in English; every text has a key (`data-i18n`) for the Portuguese |
 | `.github/workflows/` | `ci.yml`, `release.yml`, `pages.yml` |
 
 Platform code is gated with `#[cfg(windows)]` / `#[cfg(target_os = "linux")]`. Keep logic platform independent whenever possible (render, widget, snap, expr) so it can be tested on any OS; only window, input and OS integration go in `win.rs` / `src/linux/`.
@@ -99,7 +99,7 @@ Never push directly to `main`, never force-push `main` or `dev`, never create or
 - Asset names are a contract with `src/update.rs` and older installed versions: `Breezedesk-Setup.exe(.sha256)`, `Plume-Setup.exe(.sha256)` (for Plume <= 0.6), `Breezedesk-X.Y.Z-portable.zip`, `Breezedesk-linux-<arch>.tar.gz(.sha256)`. Don't rename them.
 - Code signing (SignPath Foundation, `CODE_SIGNING_POLICY.md`, `.signpath/`): `release.yml` signs the two programs and the installer once the `SIGNPATH_API_TOKEN` secret and the `SIGNPATH_ORGANIZATION_ID` variable exist; until then releases are unsigned. Joao approves two requests by hand in SignPath per release. The `.xml` files are a copy: what counts is what is saved on SignPath. Product name and version must match in all three files.
 - Bump `version` in `Cargo.toml`, `engine/Cargo.toml` **and** `editor/Cargo.toml` for a feature/breaking release, and date the CHANGELOG section.
-- `pages.yml` runs `scripts/gallery.py` and deploys `site/` to GitHub Pages on pushes to `main` that touch `site/`, `gallery/` or `widgets/`. A gallery widget that needs an unreleased version must not reach `main` before that release.
+- `pages.yml` runs `scripts/gallery.py` and `scripts/pages.py`, and deploys `site/` to GitHub Pages on pushes to `main` that touch `site/`, `gallery/` or `widgets/`. A gallery widget that needs an unreleased version must not reach `main` before that release.
 
 ## Gotchas
 - The editor's look comes from `egui-shadcn`, used only in `editor/src/ui.rs`, which also works around its bugs. Version 0.5 needs egui 0.33, so `eframe` stays on 0.33 until the crate supports a newer one: bump both together. A new icon must be added to the font in `editor/assets/` (see its README).

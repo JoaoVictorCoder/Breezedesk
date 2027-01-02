@@ -54,6 +54,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check the widget gallery
         run: python3 scripts/gallery.py
+      - name: Check the website's Portuguese pages
+        run: python3 scripts/pages.py
       - uses: actions/download-artifact@v4
         with:
           name: breezedesk-exe

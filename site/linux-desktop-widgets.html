@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="linux.title">Desktop widgets for Linux: KDE, GNOME, Hyprland, COSMIC | Breezedesk</title>
+  <meta name="description" data-i18n-attr="content:linux.desc" content="Clock, system monitor, music, weather and more on the Linux desktop, on Wayland or X11. The same widgets on KDE Plasma, GNOME, Hyprland, COSMIC and Sway.">
+  <link rel="canonical" href="https://breezedesk.joaovictorcoder.dev/linux-desktop-widgets.html">
+  <link rel="alternate" hreflang="en" href="https://breezedesk.joaovictorcoder.dev/linux-desktop-widgets.html">
+  <link rel="alternate" hreflang="pt-BR" href="https://breezedesk.joaovictorcoder.dev/pt/widgets-linux.html">
+  <link rel="alternate" hreflang="x-default" href="https://breezedesk.joaovictorcoder.dev/linux-desktop-widgets.html">
+  <script data-en-only>
+    // Portuguese speakers coming from another site go to the Portuguese page, unless they chose English.
+    (function () {
+      var l = null;
+      try { l = localStorage.getItem("breezedesk-lang"); } catch (e) { /* storage unavailable */ }
+      if (/^pt/i.test(l || navigator.language || "") && document.referrer.indexOf(location.origin + "/") !== 0) location.replace("pt/widgets-linux.html" + location.hash);
+    })();
+  </script>
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Breezedesk">
+  <meta property="og:url" content="https://breezedesk.joaovictorcoder.dev/linux-desktop-widgets.html">
+  <meta property="og:title" data-i18n-attr="content:linux.title" content="Desktop widgets for Linux: KDE, GNOME, Hyprland, COSMIC | Breezedesk">
+  <meta property="og:description" data-i18n-attr="content:linux.desc" content="Clock, system monitor, music, weather and more on the Linux desktop, on Wayland or X11. The same widgets on KDE Plasma, GNOME, Hyprland, COSMIC and Sway.">
+  <meta property="og:image" content="https://breezedesk.joaovictorcoder.dev/img/preview.jpg">
+  <meta property="og:image:width" content="1440">
+  <meta property="og:image:height" content="756">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0b0d14">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
+  <link rel="icon" type="image/png" sizes="128x128" href="img/logo.png">
+  <link rel="preload" href="fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="nav" id="nav">
+    <a class="brand" href="./"><img src="img/logo.png" alt="" width="30" height="30"><span>Breezedesk</span></a>
+    <nav class="links" id="links" aria-label="Site">
+      <a href="./#widgets" data-i18n="nav.widgets">Widgets</a>
+      <a href="./#editor" data-i18n="nav.editor">Editor</a>
+      <a href="gallery.html" data-i18n="nav.gallery">Gallery</a>
+      <a href="./#try" data-i18n="nav.try">Try it</a>
+      <a href="./#faq" data-i18n="nav.faq">FAQ</a>
+    </nav>
+    <div class="nav-right">
+      <div class="lang"><a data-lang="en" aria-current="true" href="linux-desktop-widgets.html">EN</a><a data-lang="pt" hreflang="pt-BR" lang="pt-BR" aria-label="Português" href="pt/widgets-linux.html">PT</a></div>
+      <a class="gh" href="https://github.com/JoaoVictorCoder/Breezedesk" aria-label="GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.8.1-.8.1-.8 1.2.1 1.9 1.3 1.9 1.3 1.1 1.9 2.9 1.3 3.6 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.3-3.2-.2-.3-.6-1.6.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.6 18.3 5 18.3 5c.7 1.6.3 2.9.1 3.2.8.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5Z"/></svg></a>
+      <a class="btn dl" href="https://github.com/JoaoVictorCoder/Breezedesk/releases/latest/download/Breezedesk-Setup.exe" data-i18n="cta.short">Download</a>
+      <button class="menu" id="menu" type="button" aria-expanded="false" aria-controls="links" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg></button>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="art-head dusk">
+      <div class="art-in">
+        <div>
+          <h1 data-i18n="linux.h1">Desktop widgets for Linux, on any desktop</h1>
+          <p class="lead" data-i18n="linux.lead">One set of widgets for KDE Plasma, GNOME, Hyprland, COSMIC and Sway, on Wayland or X11. If you change desktops, your widgets come along.</p>
+          <div class="cta"><a class="btn primary big" href="https://github.com/JoaoVictorCoder/Breezedesk/releases/latest/download/Breezedesk-linux-x86_64.tar.gz"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg><span data-i18n="cta.downloadLinux">Download for Linux</span></a></div>
+        </div>
+        <div class="art-imgs"><img src="img/en/media.webp" width="360" height="176" data-i18n-attr="alt:alt.media" alt="Now playing widget with cover, buttons and visualizer"><img src="img/en/todo.webp" width="360" height="340" data-i18n-attr="alt:alt.todo" alt="To-do list widget"></div>
+      </div>
+    </section>
+
+    <article class="prose">
+      <h2 data-i18n="linux.1">Install</h2>
+      <p data-i18n="linux.2">Download the archive with the button above, then run this in the folder where it is:</p>
+      <pre class="code">tar xzf Breezedesk-linux-x86_64.tar.gz
+sh breezedesk/install.sh</pre>
+      <p data-i18n="linux.4">It installs for your user only, without root, and adds Breezedesk and its editor to the app menu. It needs glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 and later. There is also an <a href="https://github.com/JoaoVictorCoder/Breezedesk/releases/latest/download/Breezedesk-linux-aarch64.tar.gz">ARM version (aarch64)</a>.</p>
+      <h2 data-i18n="linux.5">On your desktop</h2>
+      <h3 data-i18n="linux.6">KDE Plasma</h3>
+      <p data-i18n="linux.7">Widgets sit on the desktop layer, and glass backgrounds use the blur of KWin. The icon is in the system tray.</p>
+      <h3 data-i18n="linux.8">GNOME</h3>
+      <p data-i18n="linux.9">GNOME has no place for desktop widgets, so Breezedesk uses X11 windows (through XWayland) that stay below the others. GNOME has no tray either: install the <em>AppIndicator and KStatusNotifierItem Support</em> extension, or use the same switches in the editor.</p>
+      <h3 data-i18n="linux.10">Hyprland, Sway, river and Niri</h3>
+      <p data-i18n="linux.11">Widgets are layer-shell surfaces with the namespace <code>breezedesk</code>, so you can write rules for them, such as blur. To start it with Hyprland, add <code>exec-once = breezedesk</code> to your configuration.</p>
+      <h3 data-i18n="linux.12">COSMIC</h3>
+      <p data-i18n="linux.13">Widgets are layer-shell surfaces, and the icon is in the notification tray of the panel.</p>
+      <h2 data-i18n="linux.14">Commands for your shortcuts</h2>
+      <pre class="code">breezedesk --toggle                # show or hide all widgets
+breezedesk --toggle-widget clock   # only one
+breezedesk --editor                # open the editor</pre>
+      <h2 data-i18n="linux.16">Where the data comes from</h2>
+      <p data-i18n="linux.17">From what the system already has: <code>/proc</code> and <code>/sys</code> for CPU, memory and battery, <code>hwmon</code> for temperatures, NVML for NVIDIA cards, MPRIS for the music and PipeWire or PulseAudio for the visualizer. Only what a widget shows is read.</p>
+    </article>
+
+    <nav class="related" aria-label="Breezedesk">
+      <a href="gallery.html" data-i18n="rel.gal">See all 16 widgets in the gallery</a>
+      <a href="rainmeter-alternative.html" data-i18n="rel.rain">Breezedesk and Rainmeter compared</a>
+      <a href="desktop-widgets-windows-11.html" data-i18n="rel.win">Put widgets on the Windows 11 desktop</a>
+    </nav>
+
+    <section class="final">
+      <h2 data-i18n="final.title">Give your desktop a breeze</h2>
+      <p data-i18n="final.sub">Free and open source, ready in a minute.</p>
+      <div class="cta"><a class="btn primary big dl" href="https://github.com/JoaoVictorCoder/Breezedesk/releases/latest/download/Breezedesk-Setup.exe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg><span class="dl-label" data-i18n="cta.download">Download for Windows</span></a></div>
+      <p class="alt"><a class="dl-other" href="https://github.com/JoaoVictorCoder/Breezedesk/releases/latest/download/Breezedesk-linux-x86_64.tar.gz" data-i18n="cta.linux">Also for Linux</a> · <a href="https://github.com/JoaoVictorCoder/Breezedesk/releases/latest" data-i18n="final.portable">Portable version and release notes</a></p>
+    </section>
+  </main>
+
+  <footer>
+    <div class="foot">
+      <p><img src="img/logo.png" alt="" width="18" height="18"> Breezedesk · <span data-i18n="footer.mit">MIT License</span> · <span data-i18n="footer.by">made by</span> <a href="https://github.com/JoaoVictorCoder">JoaoVictorCoder</a></p>
+      <nav aria-label="Breezedesk">
+        <a href="desktop-widgets-windows-11.html" data-i18n="footer.win">Widgets for Windows 11</a>
+        <a href="linux-desktop-widgets.html" data-i18n="footer.linux">Widgets for Linux</a>
+        <a href="rainmeter-alternative.html" data-i18n="footer.rain">Rainmeter alternative</a>
+        <a href="gallery.html" data-i18n="gal.h1">Widget gallery</a>
+      </nav>
+      <nav aria-label="GitHub">
+        <a href="https://github.com/JoaoVictorCoder/Breezedesk" data-i18n="footer.source">Source code</a>
+        <a href="https://github.com/JoaoVictorCoder/Breezedesk/releases" data-i18n="footer.releases">Releases</a>
+        <a href="https://github.com/JoaoVictorCoder/Breezedesk/blob/main/CHANGELOG.md" data-i18n="footer.changes">What's new</a>
+        <a href="https://github.com/JoaoVictorCoder/Breezedesk#widget-format-widgetstoml" data-i18n="footer.docs">Widget guide</a>
+        <a href="https://github.com/JoaoVictorCoder/Breezedesk/blob/main/CODE_SIGNING_POLICY.md" data-i18n="footer.signing">Code signing policy</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

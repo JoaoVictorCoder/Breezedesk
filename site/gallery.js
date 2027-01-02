@@ -1,6 +1,6 @@
 // Widget gallery (gallery.html). Shows gallery/gallery.json, which is made by
 // scripts/gallery.py from the repository's gallery/ and widgets/ folders.
-// app.js handles the page's texts and says which language is on.
+// The Portuguese page is site/pt/gallery.html, made by scripts/pages.py.
 (() => {
   "use strict";
 
@@ -11,7 +11,8 @@
   const cards = document.getElementById("cards");
   const filters = document.querySelectorAll("#filters button");
   let widgets = [];
-  let lang = "en";
+  const lang = document.documentElement.lang === "pt-BR" ? "pt" : "en";
+  const root = new URL(".", document.currentScript.src); // the site's folder, also from pt/
   let category = "";
 
   function add(parent, tag, className, text) {
@@ -27,12 +28,12 @@
     const el = document.createElement("article");
     el.className = "card";
     el.id = w.id;
-    const img = add(add(el, "div", "card-img sky"), "img");
+    const img = add(add(el, "div", "card-img"), "img");
     img.loading = "lazy";
     img.width = w.width;
     img.height = w.height;
     img.alt = "";
-    img.src = `gallery/${w.id}.png`;
+    img.src = new URL(w.image[lang], root);
     const body = add(el, "div", "card-body");
     add(body, "h2", "", w.title[lang]);
     add(body, "p", "", w.description[lang]);
@@ -40,7 +41,7 @@
     add(body, "p", "tags", [...tags.filter(Boolean), `${t.by} ${w.author}`].join(" · "));
     const links = add(body, "div", "card-links");
     const get = add(links, "a", "btn small", t.get);
-    get.href = `gallery/${w.id}.breeze`;
+    get.href = new URL(`gallery/${w.id}.breeze`, root);
     get.download = "";
     get.setAttribute("aria-label", `${t.get}: ${w.title[lang]}`);
     const code = add(links, "a", "", t.code);
@@ -53,14 +54,13 @@
     cards.replaceChildren(...widgets.filter((w) => !category || w.category === category).map(card));
   }
 
-  document.addEventListener("breezedesk:lang", (e) => { lang = e.detail; show(); });
   filters.forEach((b) => b.addEventListener("click", () => {
     category = b.dataset.cat;
     filters.forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
     show();
   }));
 
-  fetch("gallery/gallery.json")
+  fetch(new URL("gallery/gallery.json", root))
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
     .then((list) => {
       widgets = list;
