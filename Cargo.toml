@@ -1,6 +1,6 @@
 [package]
 name = "breezedesk"
-version = "0.12.0"
+version = "0.13.0"
 edition = "2021"
 description = "Lightweight desktop widgets for Windows (Rainmeter-style), written in Rust"
 license = "MIT"
