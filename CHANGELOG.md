@@ -2,7 +2,7 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.13.0] - 2027-01-02
 ### Added
 - **The editor works like a vector drawing program:**
   - **Tools** for rectangles, ellipses, lines, free shapes (pen) and texts. Double-click a shape to edit its points and curves.
