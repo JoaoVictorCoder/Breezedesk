@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: write
+  actions: read # SignPath downloads the build artifacts
 
 concurrency:
   group: release
@@ -42,6 +43,10 @@ jobs:
   build:
     needs: version
     runs-on: windows-latest
+    env:
+      # Only whether it exists: the token itself goes to the signing step alone,
+      # not to a build that runs code from dependencies.
+      SIGN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -53,14 +58,44 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          sed -i "0,/^version = .*/s//version = \"$VERSION\"/" Cargo.toml
+          for f in Cargo.toml engine/Cargo.toml editor/Cargo.toml; do sed -i "0,/^version = .*/s//version = \"$VERSION\"/" "$f"; done
           cargo build --release --workspace
-      - uses: actions/upload-artifact@v4
+      - id: unsigned
+        uses: actions/upload-artifact@v4
         with:
-          name: breezedesk-exe
+          name: breezedesk-exe-unsigned
           path: |
             target/release/breezedesk.exe
             target/release/breezedesk-editor.exe
+      # Code signing through the SignPath Foundation (see CODE_SIGNING_POLICY.md).
+      # Skipped until the SIGNPATH_API_TOKEN secret exists, so releases keep
+      # working unsigned until the project is approved.
+      - name: Sign the programs
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: breezedesk
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: programs
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600 # each request is approved by hand
+          output-artifact-directory: signed
+          parameters: |
+            version: "${{ needs.version.outputs.version }}"
+      - name: Pick the programs to release
+        shell: bash
+        run: |
+          mkdir -p out
+          from=target/release
+          if [ "$SIGN" = true ]; then from=signed; fi
+          cp "$from/breezedesk.exe" "$from/breezedesk-editor.exe" out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: breezedesk-exe
+          path: out/*.exe
 
   # Built on the oldest supported Ubuntu so the binaries run on any distro
   # with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36...).
@@ -84,7 +119,7 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          sed -i "0,/^version = .*/s//version = \"$VERSION\"/" Cargo.toml
+          for f in Cargo.toml engine/Cargo.toml editor/Cargo.toml; do sed -i "0,/^version = .*/s//version = \"$VERSION\"/" "$f"; done
           cargo build --release --workspace
       - uses: actions/upload-artifact@v4
         with:
@@ -96,6 +131,8 @@ jobs:
   release:
     needs: [version, build, build-linux]
     runs-on: ubuntu-latest
+    env:
+      SIGN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -106,6 +143,37 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y nsis zip
       - name: Package
         run: scripts/package.sh "${{ needs.version.outputs.version }}" build/breezedesk.exe
+      - id: installer
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-unsigned
+          path: dist/Breezedesk-Setup.exe
+      - name: Sign the installer
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: breezedesk
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.installer.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-installer
+          parameters: |
+            version: "${{ needs.version.outputs.version }}"
+      # The updater checks these checksums, so they are computed again from the
+      # signed installer.
+      - name: Use the signed installer
+        if: env.SIGN == 'true'
+        working-directory: dist
+        run: |
+          cp ../signed-installer/Breezedesk-Setup.exe Breezedesk-Setup.exe
+          cp Breezedesk-Setup.exe Plume-Setup.exe
+          sha256sum Breezedesk-Setup.exe > Breezedesk-Setup.exe.sha256
+          sha256sum Plume-Setup.exe > Plume-Setup.exe.sha256
       - uses: actions/download-artifact@v4
         with:
           name: breezedesk-linux-x86_64
@@ -126,4 +194,5 @@ jobs:
           gh release create "v$VERSION" dist/* \
             --target "$GITHUB_SHA" \
             --title "Breezedesk $VERSION" \
+            --notes "[Code signing policy](https://github.com/$GITHUB_REPOSITORY/blob/main/CODE_SIGNING_POLICY.md)" \
             --generate-notes

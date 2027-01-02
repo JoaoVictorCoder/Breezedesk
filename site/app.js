@@ -99,6 +99,7 @@
     "footer.releases": "Versões",
     "footer.changes": "Novidades",
     "footer.docs": "Guia de widgets",
+    "footer.signing": "Política de assinatura de código",
     "gal.title": "Galeria de widgets",
     "gal.sub": "Baixe um widget e dê dois cliques no arquivo: o Breezedesk pergunta antes de instalar. Depois você muda o que quiser no editor.",
     "gal.all": "Todos",

@@ -96,6 +96,7 @@ Never push directly to `main`, never force-push `main` or `dev`, never create or
 - `release.yml` builds on Windows (MSVC) and Linux (Ubuntu 22.04 x86_64 + aarch64, for glibc 2.35+), runs the tests, packages with `scripts/package.sh` and `scripts/package-linux.sh`, and publishes a GitHub release.
 - **Installed copies update themselves from the latest release.** A bad release reaches every user. Treat tags as irreversible.
 - Asset names are a contract with `src/update.rs` and older installed versions: `Breezedesk-Setup.exe(.sha256)`, `Plume-Setup.exe(.sha256)` (for Plume <= 0.6), `Breezedesk-X.Y.Z-portable.zip`, `Breezedesk-linux-<arch>.tar.gz(.sha256)`. Don't rename them.
+- Code signing (SignPath Foundation, `CODE_SIGNING_POLICY.md`, `.signpath/`): `release.yml` signs the two programs and the installer once the `SIGNPATH_API_TOKEN` secret and the `SIGNPATH_ORGANIZATION_ID` variable exist; until then releases are unsigned. Joao approves two requests by hand in SignPath per release. The `.xml` files are a copy: what counts is what is saved on SignPath. Product name and version must match in all three files.
 - Bump `version` in `Cargo.toml`, `engine/Cargo.toml` **and** `editor/Cargo.toml` for a feature/breaking release, and date the CHANGELOG section.
 - `pages.yml` runs `scripts/gallery.py` and deploys `site/` to GitHub Pages on pushes to `main` that touch `site/`, `gallery/` or `widgets/`. A gallery widget that needs an unreleased version must not reach `main` before that release.
 
