@@ -2,6 +2,10 @@
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+### Changed
+- The website moved to https://breezedesk.joaovictorcoder.dev/. Links to the old address redirect to it.
+
 ## [0.13.0] - 2027-01-02
 ### Added
 - **The editor works like a vector drawing program:**

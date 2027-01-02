@@ -10,7 +10,7 @@ Lightweight desktop widgets for **Windows and Linux** (KDE Plasma, GNOME, Hyprla
 
 **~3.5 MB · draws a widget in under 0.5 ms · no ads, no account, no tracking · free and open source.**
 
-**Website:** https://joaovictorcoder.github.io/Breezedesk/ — **Download:** [Windows and Linux](https://github.com/JoaoVictorCoder/Breezedesk/releases/latest)
+**Website:** https://breezedesk.joaovictorcoder.dev/ — **Download:** [Windows and Linux](https://github.com/JoaoVictorCoder/Breezedesk/releases/latest)
 
 > Breezedesk was called **Plume** until version 0.6. Installed copies update and move their widgets and settings automatically; `.plume` packages and `plume.*` in Lua scripts keep working.
 
@@ -118,7 +118,7 @@ Installed copies check GitHub for a new release 20 seconds after starting and th
 
 Set `enabled = false` in a file to turn a widget off.
 
-**More widgets:** the [gallery](https://joaovictorcoder.github.io/Breezedesk/gallery.html) has a pomodoro, notes, a countdown, a world clock, currencies and crypto. Download one and double-click it. To add yours, see [`gallery/`](gallery/README.md).
+**More widgets:** the [gallery](https://breezedesk.joaovictorcoder.dev/gallery.html) has a pomodoro, notes, a countdown, a world clock, currencies and crypto. Download one and double-click it. To add yours, see [`gallery/`](gallery/README.md).
 
 ## Widget format (`widgets/*.toml`)
 ```toml

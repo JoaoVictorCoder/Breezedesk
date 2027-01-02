@@ -10,7 +10,7 @@ use std::path::{Component, Path, PathBuf};
 
 pub const EXT: &str = "breeze";
 /// Where people find more packages (the app's menu and the editor open it).
-pub const GALLERY_URL: &str = "https://joaovictorcoder.github.io/Breezedesk/gallery.html";
+pub const GALLERY_URL: &str = "https://breezedesk.joaovictorcoder.dev/gallery.html";
 /// Packages made before the project was renamed (Plume) still install.
 pub const OLD_EXT: &str = "plume";
 

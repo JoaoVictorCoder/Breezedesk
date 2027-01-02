@@ -1,5 +1,5 @@
 # Widget gallery
-The widgets shown in the [gallery on the website](https://joaovictorcoder.github.io/Breezedesk/gallery.html). To use one, download it there and double-click the file.
+The widgets shown in the [gallery on the website](https://breezedesk.joaovictorcoder.dev/gallery.html). To use one, download it there and double-click the file.
 
 ## Add your widget
 1. Make a folder here with a short name, like `gallery/my-widget/`, with:
