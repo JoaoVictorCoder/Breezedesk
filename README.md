@@ -286,7 +286,7 @@ They are stored in `widgets/.data/<file name of the widget>.json`, up to 1 MB pe
 | `src/package.rs` | `.breeze` widget packages |
 | `src/lib.rs`, `engine/` | The parts above as a crate, shared by the app and the editor |
 | `src/locale.rs`, `src/lhm.rs`, `src/ping.rs` | Date language, LibreHardwareMonitor sensors, ping |
-| `editor/` | Breezedesk Editor (egui), a separate program: `breezedesk-editor.exe` |
+| `editor/` | Breezedesk Editor (egui with shadcn components), a separate program: `breezedesk-editor.exe` |
 | `src/win.rs`, `src/tray.rs` | Windows, mouse, timers, auto-reload, blur, tray, settings |
 | `src/desk.rs`, `src/sysfont.rs` | Shared by both platforms: saved positions, frame cache, system fonts |
 | `src/linux/` | Linux: event loop, Wayland and X11 backends, tray (StatusNotifierItem), commands, settings |

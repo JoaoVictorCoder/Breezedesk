@@ -19,6 +19,7 @@ mod i18n;
 mod panel;
 mod preview;
 mod templates;
+mod ui;
 
 use breezedesk_engine::package;
 use canvas::Canvas;
@@ -27,6 +28,7 @@ use eframe::egui::{self, Color32, RichText};
 use i18n::t;
 use panel::{Ask, Op};
 use preview::Preview;
+use ui::icon;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
@@ -180,11 +182,15 @@ fn open_external(path: impl AsRef<std::ffi::OsStr>) {
     let _ = std::process::Command::new("xdg-open").arg(path.as_ref()).spawn();
 }
 
+fn gallery_hint() -> &'static str {
+    t("Abre a galeria no navegador. Baixe um widget e dê dois cliques no arquivo para instalar.", "Opens the gallery in your browser. Download a widget and double-click the file to install it.")
+}
+
 /// Opens the website's widget gallery. Returns true if clicked.
 fn gallery_button(ui: &mut egui::Ui) -> bool {
     let clicked = ui
-        .button(t("Baixar mais widgets...", "Get more widgets..."))
-        .on_hover_text(t("Abre a galeria no navegador. Baixe um widget e dê dois cliques no arquivo para instalar.", "Opens the gallery in your browser. Download a widget and double-click the file to install it."))
+        .add(ui::Button::new(t("Baixar mais widgets", "Get more widgets")).icon(icon::GALLERY))
+        .on_hover_text(gallery_hint())
         .clicked();
     if clicked {
         open_external(package::GALLERY_URL);
@@ -796,7 +802,7 @@ fn card(ui: &mut egui::Ui, picture: Option<(egui::TextureId, egui::Vec2)>, title
     let (rect, r) = ui.allocate_exact_size(egui::vec2(CARD, 188.0), egui::Sense::click());
     let on = r.hovered() || r.has_focus();
     let p = ui.painter().with_clip_rect(rect.expand(2.0));
-    p.rect_filled(rect, 10.0, if on { ui.visuals().widgets.hovered.weak_bg_fill } else { ui.visuals().faint_bg_color });
+    p.rect_filled(rect, 10.0, if on { ui::palette().accent } else { ui::palette().card });
     let desk = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), 116.0)).shrink(6.0);
     p.rect_filled(desk, 7.0, Color32::from_rgb(52, 62, 104));
     if let Some((tex, size)) = picture {
@@ -807,10 +813,8 @@ fn card(ui: &mut egui::Ui, picture: Option<(egui::TextureId, egui::Vec2)>, title
     let text = |s: &str, size: f32, color: Color32| ui.painter().layout(s.to_string(), egui::FontId::proportional(size), color, rect.width() - 20.0);
     p.galley(desk.left_bottom() + egui::vec2(4.0, 6.0), text(title, 15.0, ui.visuals().strong_text_color()), Color32::WHITE);
     p.galley(desk.left_bottom() + egui::vec2(4.0, 27.0), text(description, 12.5, ui.visuals().weak_text_color()), Color32::WHITE);
-    if on {
-        p.rect_stroke(rect, 10.0, egui::Stroke::new(2.0, canvas::ACCENT), egui::StrokeKind::Inside);
-    }
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
+    p.rect_stroke(rect, 10.0, egui::Stroke::new(1.0_f32, if on { ui::palette().ring } else { ui::palette().border }), egui::StrokeKind::Inside);
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, title));
     r.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -841,36 +845,33 @@ impl Editor {
         match self.dialog {
             Dialog::None => self.preview.drop_thumbs(),
             Dialog::Welcome => {
-                let r = egui::Modal::new(egui::Id::unique("welcome")).show(ctx, |ui| {
+                let title = t("Bem-vindo ao Breezedesk Editor", "Welcome to Breezedesk Editor");
+                let about = t("Crie e mude os widgets da sua área de trabalho, sem escrever código.", "Create and change your desktop widgets, without writing code.");
+                let (picked, close) = ui::dialog(ctx, "welcome", title, about, t("Fechar", "Close"), |ui| {
                     ui.set_width(480.0);
-                    ui.heading(t("Bem-vindo ao Breezedesk Editor", "Welcome to Breezedesk Editor"));
-                    ui.add_space(6.0);
-                    ui.label(t("Aqui você cria e muda os widgets da sua área de trabalho, sem escrever código.", "Here you create and change your desktop widgets, without writing code."));
-                    ui.add_space(8.0);
                     for (n, pt, en) in [
                         ("1", "Escolha um modelo pronto: relógio, uso do PC, música...", "Pick a ready-made template: clock, PC usage, music..."),
                         ("2", "Clique em uma parte do desenho para mudar texto, cor e tamanho. Arraste para mudar de lugar.", "Click a part of the picture to change its text, color and size. Drag it to move it."),
                         ("3", "Tudo é salvo sozinho. Errou? Ctrl+Z desfaz.", "Everything is saved by itself. Made a mistake? Ctrl+Z undoes it."),
                     ] {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(n).strong().size(18.0).color(canvas::ACCENT));
+                            ui::badge(ui, n);
                             ui.add(egui::Label::new(t(pt, en)).wrap());
                         });
                     }
                     ui.add_space(12.0);
                     let mut go = None;
                     ui.horizontal(|ui| {
-                        if ui.add(main_button(t("Criar meu primeiro widget", "Create my first widget"))).clicked() {
+                        if ui.add(ui::Button::main(t("Criar meu primeiro widget", "Create my first widget"))).clicked() {
                             go = Some(true);
                         }
-                        if ui.button(t("Só explorar", "Just look around")).clicked() {
+                        if ui.add(ui::Button::new(t("Só explorar", "Just look around")).ghost()).clicked() {
                             go = Some(false);
                         }
                     });
                     go
                 });
-                let close = r.should_close();
-                if let Some(go) = r.inner.or(close.then_some(false)) {
+                if let Some(go) = picked.or(close.then_some(false)) {
                     self.settings.welcomed = true;
                     self.save_settings();
                     self.dialog = if go { Dialog::NewWidget } else { Dialog::None };
@@ -878,12 +879,11 @@ impl Editor {
             }
             Dialog::NewWidget => {
                 let list = templates::widget_templates();
-                let mut close = false;
+                let mut cancel = false;
                 let preview = &mut self.preview;
-                let r = egui::Modal::new(egui::Id::unique("new-widget")).show(ctx, |ui| {
-                    ui.heading(t("Que widget você quer?", "Which widget do you want?"));
-                    ui.label(t("Escolha um para começar. Dá para mudar tudo depois.", "Pick one to start with. You can change everything afterwards."));
-                    ui.add_space(8.0);
+                let title = t("Que widget você quer?", "Which widget do you want?");
+                let about = t("Escolha um para começar. Dá para mudar tudo depois.", "Pick one to start with. You can change everything afterwards.");
+                let (picked, close) = ui::dialog(ctx, "new-widget", title, about, t("Fechar", "Close"), |ui| {
                     let pick = cards(ui, list.len(), |ui, i| {
                         let tp = &list[i];
                         let id = format!("{}-{}", tp.id, i18n::is_pt());
@@ -892,29 +892,27 @@ impl Editor {
                     });
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        if ui.button(t("Cancelar", "Cancel")).clicked() {
-                            close = true;
+                        if ui.add(ui::Button::new(t("Cancelar", "Cancel")).ghost()).clicked() {
+                            cancel = true;
                         }
-                        close |= gallery_button(ui);
+                        cancel |= gallery_button(ui);
                     });
                     pick
                 });
-                close |= r.should_close();
-                if let Some(i) = r.inner {
+                if let Some(i) = picked {
                     self.new_widget(list[i].id, list[i].title);
                     self.dialog = Dialog::None;
-                } else if close {
+                } else if close || cancel {
                     self.dialog = Dialog::None;
                 }
             }
             Dialog::AddElement => {
                 let list = templates::element_cards();
-                let mut close = false;
+                let mut cancel = false;
                 let preview = &mut self.preview;
-                let r = egui::Modal::new(egui::Id::unique("add-element")).show(ctx, |ui| {
-                    ui.heading(t("O que você quer adicionar?", "What do you want to add?"));
-                    ui.label(t("Entra embaixo do que já existe. Depois é só arrastar.", "It goes below what is already there. Then just drag it."));
-                    ui.add_space(8.0);
+                let title = t("O que você quer adicionar?", "What do you want to add?");
+                let about = t("Entra embaixo do que já existe. Depois é só arrastar.", "It goes below what is already there. Then just drag it.");
+                let (picked, close) = ui::dialog(ctx, "add-element", title, about, t("Fechar", "Close"), |ui| {
                     let pick = cards(ui, list.len(), |ui, i| {
                         let c = &list[i];
                         let id = format!("new-{}-{}", c.ty, i18n::is_pt());
@@ -922,11 +920,10 @@ impl Editor {
                         card(ui, pic, c.title, c.description)
                     });
                     ui.add_space(8.0);
-                    close = ui.button(t("Cancelar", "Cancel")).clicked();
+                    cancel = ui.add(ui::Button::new(t("Cancelar", "Cancel")).ghost()).clicked();
                     pick
                 });
-                close |= r.should_close();
-                if let Some(i) = r.inner {
+                if let Some(i) = picked {
                     self.dialog = Dialog::None;
                     let dir = self.dir.clone();
                     let doc = self.files.get_mut(self.selected).and_then(|f| f.doc.as_mut());
@@ -935,7 +932,7 @@ impl Editor {
                         self.status = format!("{} {}.", t("Adicionado:", "Added:"), list[i].title);
                         self.changed();
                     }
-                } else if close {
+                } else if close || cancel {
                     self.dialog = Dialog::None;
                 }
             }
@@ -944,24 +941,25 @@ impl Editor {
 
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            if ui.add_enabled(!self.undo.is_empty() || self.last_change.is_some(), egui::Button::new(t("Desfazer", "Undo"))).on_hover_text("Ctrl+Z").clicked() {
+            if ui.add_enabled(!self.undo.is_empty() || self.last_change.is_some(), ui::Button::new(t("Desfazer", "Undo")).ghost().icon(icon::UNDO)).on_hover_text("Ctrl+Z").clicked() {
                 self.undo();
             }
-            if ui.add_enabled(!self.redo.is_empty(), egui::Button::new(t("Refazer", "Redo"))).on_hover_text("Ctrl+Y").clicked() {
+            if ui.add_enabled(!self.redo.is_empty(), ui::Button::new(t("Refazer", "Redo")).ghost().icon(icon::REDO)).on_hover_text("Ctrl+Y").clicked() {
                 self.redo();
             }
             // Without auto-save, or when it is waiting for something to be fixed.
             let dirty = self.files.iter().any(|f| f.dirty);
-            if (!self.settings.auto_save || dirty && self.last_change.is_none()) && ui.add_enabled(dirty, egui::Button::new(t("Salvar", "Save"))).on_hover_text("Ctrl+S").clicked() {
+            if (!self.settings.auto_save || dirty && self.last_change.is_none()) && ui.add_enabled(dirty, ui::Button::new(t("Salvar", "Save")).icon(icon::SAVE)).on_hover_text("Ctrl+S").clicked() {
                 self.save_all();
             }
-            ui.separator();
+            ui.add_space(4.0);
             ui.label(RichText::new(&self.status).weak());
-            if self.status_undo && ui.button(t("Desfazer", "Undo")).clicked() {
+            if self.status_undo && ui.add(ui::Button::new(t("Desfazer", "Undo")).icon(icon::UNDO)).clicked() {
                 self.undo();
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.menu_button("Menu", |ui| self.menu(ui));
+                let b = ui.add(ui::Button::new("Menu").icon(icon::MENU));
+                ui::menu(ui, &b, 300.0, |ui| self.menu(ui));
                 #[cfg(not(windows))]
                 self.control_menu(ui);
             });
@@ -969,60 +967,54 @@ impl Editor {
     }
 
     fn menu(&mut self, ui: &mut egui::Ui) {
-        if gallery_button(ui) {
-            ui.close();
+        if ui::item(ui, icon::GALLERY, t("Baixar mais widgets...", "Get more widgets...")).on_hover_text(gallery_hint()).clicked() {
+            open_external(package::GALLERY_URL);
         }
-        if ui.button(t("Instalar pacote (.breeze)...", "Install package (.breeze)...")).clicked() {
-            ui.close();
+        if ui::item(ui, icon::PACKAGE, t("Instalar pacote (.breeze)...", "Install package (.breeze)...")).clicked() {
             self.install_package();
         }
-        if ui.button(t("Abrir a pasta dos widgets", "Open the widgets folder")).clicked() {
+        if ui::item(ui, icon::FOLDER, t("Abrir a pasta dos widgets", "Open the widgets folder")).clicked() {
             open_external(&self.dir);
-            ui.close();
         }
         if let Some(f) = self.files.get(self.selected) {
-            if ui
-                .button(t("Abrir este widget no editor de texto", "Open this widget in a text editor"))
-                .on_hover_text(t("Para usuários avançados: edite o arquivo .toml diretamente.", "For advanced users: edit the .toml file directly."))
+            if ui::item(ui, icon::FILE_CODE, t("Abrir no editor de texto", "Open in a text editor"))
+                .on_hover_text(t("Para usuários avançados: edite o arquivo .toml deste widget diretamente.", "For advanced users: edit this widget's .toml file directly."))
                 .clicked()
             {
                 open_external(&f.path);
-                ui.close();
             }
         }
-        ui.separator();
-        let auto = ui
-            .checkbox(&mut self.settings.auto_save, t("Salvar automaticamente", "Auto-save"))
+        if ui::item(ui, icon::INFO, t("Mostrar a introdução", "Show the introduction")).clicked() {
+            self.dialog = Dialog::Welcome;
+        }
+        ui::menu_separator(ui);
+        let auto = ui::option(ui, self.settings.auto_save, t("Salvar automaticamente", "Auto-save"))
             .on_hover_text(t("Salva enquanto você edita: as mudanças aparecem na área de trabalho na hora.", "Saves while you edit: changes appear on the desktop right away."));
-        let technical = ui
-            .checkbox(&mut self.settings.technical, t("Mostrar nomes técnicos", "Show technical names"))
+        let technical = ui::option(ui, self.settings.technical, t("Mostrar nomes técnicos", "Show technical names"))
             .on_hover_text(t("Mostra os nomes usados no arquivo .toml (ex.: update_ms).", "Shows the names used in the .toml file (e.g. update_ms)."));
-        if auto.changed() || technical.changed() {
+        if auto.clicked() || technical.clicked() {
+            self.settings.auto_save ^= auto.clicked();
+            self.settings.technical ^= technical.clicked();
             self.save_settings();
         }
-        ui.menu_button(t("Idioma", "Language"), |ui| {
-            for (code, label) in [("auto", t("Automático (do sistema)", "Automatic (system)")), ("pt", "Português"), ("en", "English")] {
-                if ui.selectable_label(self.settings.language == code, label).clicked() {
-                    self.settings.language = code.into();
-                    i18n::set(code);
-                    self.save_settings();
-                    ui.close();
-                }
+        ui::menu_separator(ui);
+        ui::menu_label(ui, t("Idioma", "Language"));
+        for (code, label) in [("auto", t("Automático (do sistema)", "Automatic (system)")), ("pt", "Português"), ("en", "English")] {
+            if ui::option(ui, self.settings.language == code, label).clicked() {
+                self.settings.language = code.into();
+                i18n::set(code);
+                self.save_settings();
             }
-        });
-        if ui.button(t("Mostrar a introdução", "Show the introduction")).clicked() {
-            self.dialog = Dialog::Welcome;
-            ui.close();
         }
     }
 
     fn widget_list(&mut self, ui: &mut egui::Ui) {
         ui.add_space(8.0);
-        if ui.add_sized([ui.available_width(), 38.0], main_button(t("+ Novo widget", "+ New widget"))).clicked() {
+        if ui.add(ui::Button::main(t("Novo widget", "New widget")).icon(icon::PLUS).width(ui.available_width())).clicked() {
             self.dialog = Dialog::NewWidget;
         }
         ui.add_space(10.0);
-        ui.label(RichText::new(t("Meus widgets", "My widgets")).strong());
+        ui.label(RichText::new(t("Meus widgets", "My widgets")).small().weak());
         ui.add_space(2.0);
         let mut toggled = None;
         let mut open = None;
@@ -1031,7 +1023,7 @@ impl Editor {
                 ui.horizontal(|ui| {
                     let mut on = f.enabled();
                     let tip = if on { t("Aparece na área de trabalho. Clique para esconder.", "Shown on the desktop. Click to hide.") } else { t("Escondido. Clique para mostrar.", "Hidden. Click to show.") };
-                    if ui.add_enabled(f.doc.is_some(), egui::Checkbox::without_text(&mut on)).on_hover_text(tip).changed() {
+                    if ui.add_enabled_ui(f.doc.is_some(), |ui| ui::switch(ui, &mut on, &f.name())).inner.on_hover_text(tip).changed() {
                         toggled = Some((i, on));
                     }
                     let text = if f.error.is_some() {
@@ -1065,13 +1057,13 @@ impl Editor {
             ui.add_space(6.0);
             ui.add_enabled_ui(!self.files.is_empty(), |ui| {
                 ui.horizontal(|ui| {
-                    if ui.button(t("Copiar", "Copy")).on_hover_text(t("Cria uma cópia deste widget.", "Makes a copy of this widget.")).clicked() {
+                    if ui.add(ui::Button::new(t("Copiar", "Copy")).ghost()).on_hover_text(t("Cria uma cópia deste widget.", "Makes a copy of this widget.")).clicked() {
                         self.duplicate_selected();
                     }
-                    if ui.button(t("Enviar", "Share")).on_hover_text(t("Cria um arquivo .breeze para compartilhar este widget.", "Creates a .breeze file to share this widget.")).clicked() {
+                    if ui.add(ui::Button::new(t("Enviar", "Share")).ghost()).on_hover_text(t("Cria um arquivo .breeze para compartilhar este widget.", "Creates a .breeze file to share this widget.")).clicked() {
                         self.export_package();
                     }
-                    if ui.button(t("Excluir", "Delete")).on_hover_text(t("Dá para desfazer com Ctrl+Z. Uma cópia fica na pasta .deleted.", "Ctrl+Z undoes it. A copy is kept in the .deleted folder.")).clicked() {
+                    if ui.add(ui::Button::new(t("Excluir", "Delete")).ghost()).on_hover_text(t("Dá para desfazer com Ctrl+Z. Uma cópia fica na pasta .deleted.", "Ctrl+Z undoes it. A copy is kept in the .deleted folder.")).clicked() {
                         self.delete_selected();
                     }
                 });
@@ -1087,7 +1079,7 @@ impl Editor {
                 ui.heading(t("Você ainda não tem widgets", "You don't have widgets yet"));
                 ui.label(t("Escolha um modelo pronto e mude o que quiser.", "Pick a ready-made one and change what you like."));
                 ui.add_space(10.0);
-                if ui.add(main_button(t("+ Novo widget", "+ New widget")).min_size(egui::vec2(200.0, 40.0))).clicked() {
+                if ui.add(ui::Button::main(t("Novo widget", "New widget")).icon(icon::PLUS).width(200.0)).clicked() {
                     self.dialog = Dialog::NewWidget;
                 }
                 ui.add_space(6.0);
@@ -1097,8 +1089,8 @@ impl Editor {
         };
         let Some(e) = &file.error else { return true };
         ui.heading(file.name());
-        ui.colored_label(Color32::LIGHT_RED, format!("{}\n{e}", t("Este arquivo tem um erro. Corrija no editor de texto ou use Desfazer:", "This file has an error. Fix it in a text editor or use Undo:")));
-        if ui.button(t("Abrir no editor de texto", "Open in a text editor")).clicked() {
+        ui::alert(ui, t("Este arquivo tem um erro. Corrija no editor de texto ou use Desfazer.", "This file has an error. Fix it in a text editor or use Undo."), e);
+        if ui.add(ui::Button::new(t("Abrir no editor de texto", "Open in a text editor")).icon(icon::FILE_CODE)).clicked() {
             open_external(&file.path);
         }
         false
@@ -1115,10 +1107,11 @@ impl Editor {
             let titles = titles(doc, &self.preview);
             // Each page scrolls on its own, and starts at its top.
             egui::ScrollArea::vertical().id_salt(("panel", self.selected, element)).auto_shrink([false, false]).show(ui, |ui| {
+                // Room for the scroll bar, which is drawn over the page.
+                ui.set_max_width(ui.available_width() - 10.0);
                 ui.add_space(8.0);
                 if let Some(e) = error {
-                    let text = format!("{}\n{e}", t("O desenho não mostra a última mudança. Algo está incompleto ou errado:", "The picture does not show the last change. Something is incomplete or wrong:"));
-                    ui.add(egui::Label::new(RichText::new(text).color(Color32::from_rgb(255, 170, 90))).wrap());
+                    ui::alert(ui, t("O desenho não mostra a última mudança: algo está incompleto ou errado.", "The picture does not show the last change: something is incomplete or wrong."), e);
                     ui.add_space(6.0);
                 }
                 changed = match element {
@@ -1183,16 +1176,10 @@ impl Editor {
     }
 }
 
-/// The button for the main thing to do.
-fn main_button(text: &str) -> egui::Button<'_> {
-    egui::Button::new(RichText::new(text).strong().color(Color32::WHITE)).fill(Color32::from_rgb(28, 104, 196))
-}
-
 impl eframe::App for Editor {
-    fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let ctx = root.ctx().clone();
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.check_disk();
-        let typing = ctx.egui_wants_keyboard_input();
+        let typing = ctx.wants_keyboard_input();
         let (save, undo, redo) = ctx.input(|i| {
             let c = i.modifiers.command;
             (
@@ -1210,7 +1197,7 @@ impl eframe::App for Editor {
             } else if redo {
                 self.redo();
             } else {
-                self.element_keys(&ctx);
+                self.element_keys(ctx);
             }
         }
         // A drag is one step to undo, however long it takes.
@@ -1223,20 +1210,21 @@ impl eframe::App for Editor {
         }
         ctx.request_repaint_after(Duration::from_millis(300));
 
-        egui::Panel::top("toolbar").show(root, |ui| {
+        egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
             ui.add_space(4.0);
             self.toolbar(ui);
             ui.add_space(4.0);
         });
-        egui::Panel::left("files").resizable(true).default_size(210.0).size_range(170.0..=320.0).show(root, |ui| self.widget_list(ui));
+        let side = egui::Frame::NONE.fill(ui::palette().background).inner_margin(egui::Margin::symmetric(12, 4));
+        egui::SidePanel::left("files").resizable(true).default_width(236.0).width_range(224.0..=340.0).frame(side).show(ctx, |ui| self.widget_list(ui));
         if self.files.get(self.selected).is_some_and(|f| f.doc.is_some()) {
-            egui::Panel::right("panel").resizable(true).default_size(330.0).size_range(300.0..=480.0).show(root, |ui| self.side_panel(ui));
-            egui::CentralPanel::default().frame(egui::Frame::NONE).show(root, |ui| self.canvas(ui));
+            egui::SidePanel::right("panel").resizable(true).default_width(350.0).width_range(320.0..=480.0).frame(side).show(ctx, |ui| self.side_panel(ui));
+            egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| self.canvas(ui));
         } else {
             self.preview.clear();
-            egui::CentralPanel::default().show(root, |ui| self.empty_page(ui));
+            egui::CentralPanel::default().show(ctx, |ui| self.empty_page(ui));
         }
-        self.dialogs(&ctx);
+        self.dialogs(ctx);
     }
 
     /// Closed right after a change: do not lose it.
@@ -1253,71 +1241,43 @@ impl Editor {
     fn control_menu(&mut self, ui: &mut egui::Ui) {
         let ctrl = self.control.get_or_insert_with(|| control::Status::watch(ui.ctx().clone())).clone();
         let Some(st) = ctrl.get() else {
-            if ui.button(t("Iniciar o Breezedesk", "Start Breezedesk")).on_hover_text(t("O Breezedesk não está rodando: os widgets não aparecem na área de trabalho.", "Breezedesk is not running: the widgets are not on the desktop.")).clicked() {
+            if ui.add(ui::Button::new(t("Iniciar o Breezedesk", "Start Breezedesk")).icon(icon::PLAY)).on_hover_text(t("O Breezedesk não está rodando: os widgets não aparecem na área de trabalho.", "Breezedesk is not running: the widgets are not on the desktop.")).clicked() {
                 control::start(&self.dir);
             }
             return;
         };
-        ui.menu_button("Breezedesk", |ui| {
+        let b = ui.add(ui::Button::new("Breezedesk").icon(icon::MONITOR));
+        ui::menu(ui, &b, 250.0, |ui| {
             let flag = |k: &str| st[k].as_bool().unwrap_or(false);
-            ui.label(RichText::new(format!("Breezedesk {} ({})", st["version"].as_str().unwrap_or(""), st["backend"].as_str().unwrap_or(""))).weak());
-            if ui.button(if flag("hidden") { t("Mostrar widgets", "Show widgets") } else { t("Esconder widgets", "Hide widgets") }).clicked() {
+            ui::menu_label(ui, &format!("Breezedesk {} ({})", st["version"].as_str().unwrap_or(""), st["backend"].as_str().unwrap_or("")));
+            let (eye, text) = if flag("hidden") { (icon::EYE, t("Mostrar widgets", "Show widgets")) } else { (icon::EYE_OFF, t("Esconder widgets", "Hide widgets")) };
+            if ui::item(ui, eye, text).clicked() {
                 ctrl.run("toggle");
             }
+            ui::menu_separator(ui);
             for (key, label, cmd) in [
                 ("locked", t("Travar posições", "Lock positions"), "lock"),
                 ("autostart", t("Iniciar com o sistema", "Start on login"), "autostart"),
                 ("auto_update", t("Atualizações automáticas", "Automatic updates"), "auto-update"),
             ] {
-                let mut on = flag(key);
-                if ui.checkbox(&mut on, label).changed() {
+                if ui::option(ui, flag(key), label).clicked() {
                     ctrl.run(cmd);
                 }
             }
-            ui.separator();
+            ui::menu_separator(ui);
             let update = st["update"].as_str().map(|v| format!("{} {v}", t("Atualizar para", "Update to")));
             let cmd = if update.is_some() { "update" } else { "check-update" };
-            if ui.button(update.unwrap_or_else(|| t("Procurar atualizações", "Check for updates").into())).clicked() {
+            if ui::item(ui, icon::REFRESH, update.as_deref().unwrap_or(t("Procurar atualizações", "Check for updates"))).clicked() {
                 ctrl.run(cmd);
             }
-            if ui.button(t("Abrir log", "Open log")).clicked() {
+            if ui::item(ui, icon::LOG, t("Abrir log", "Open log")).clicked() {
                 ctrl.run("log");
             }
-            if ui.button(t("Fechar o Breezedesk", "Quit Breezedesk")).clicked() {
+            if ui::item(ui, icon::POWER, t("Fechar o Breezedesk", "Quit Breezedesk")).clicked() {
                 ctrl.run("quit");
             }
         });
     }
-}
-
-/// Larger text and more room than egui's defaults, which are made for tools.
-fn style(ctx: &egui::Context) {
-    ctx.set_theme(egui::Theme::Dark);
-    ctx.all_styles_mut(|s| {
-        for (kind, size) in [(egui::TextStyle::Body, 15.0), (egui::TextStyle::Button, 15.0), (egui::TextStyle::Heading, 21.0), (egui::TextStyle::Monospace, 14.0), (egui::TextStyle::Small, 12.5)] {
-            if let Some(f) = s.text_styles.get_mut(&kind) {
-                f.size = size;
-            }
-        }
-        s.spacing.item_spacing = egui::vec2(8.0, 6.0);
-        s.spacing.button_padding = egui::vec2(10.0, 5.0);
-        s.spacing.interact_size.y = 26.0;
-        s.spacing.slider_width = 170.0;
-        s.spacing.combo_height = 340.0;
-        s.spacing.window_margin = egui::Margin::same(14);
-        let v = &mut s.visuals;
-        v.panel_fill = Color32::from_rgb(24, 26, 32);
-        v.window_fill = Color32::from_rgb(30, 32, 40);
-        v.faint_bg_color = Color32::from_rgb(38, 41, 51);
-        v.extreme_bg_color = Color32::from_rgb(15, 16, 21);
-        v.override_text_color = None;
-        v.widgets.noninteractive.fg_stroke.color = Color32::from_gray(205);
-        v.widgets.inactive.fg_stroke.color = Color32::from_gray(225);
-        v.selection.bg_fill = Color32::from_rgb(28, 84, 150);
-        for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
-            w.corner_radius = 6.0.into();
-        }
-    });
 }
 
 fn main() -> eframe::Result<()> {
@@ -1331,16 +1291,16 @@ fn main() -> eframe::Result<()> {
         "Breezedesk Editor",
         options,
         Box::new(move |cc| {
-            add_symbol_fonts(&cc.egui_ctx);
-            style(&cc.egui_ctx);
+            fonts(&cc.egui_ctx);
+            ui::style(&cc.egui_ctx);
             Ok(Box::new(Editor::new(dir)))
         }),
     )
 }
 
-/// Widgets often use symbols (♪ ⏯ ☀ ↓ ↑...) that egui's built-in font lacks:
+/// Widgets often use symbols (♪ ⏯ ☀ ↓ ↑...) that the built-in fonts lack:
 /// borrow them from the system's fonts, so texts look the same as on the desktop.
-fn add_symbol_fonts(ctx: &egui::Context) {
+fn fonts(ctx: &egui::Context) {
     let candidates: &[&str] = if cfg!(windows) {
         &["C:/Windows/Fonts/seguisym.ttf", "C:/Windows/Fonts/seguiemj.ttf"]
     } else {
@@ -1352,21 +1312,8 @@ fn add_symbol_fonts(ctx: &egui::Context) {
             "/usr/share/fonts/noto/NotoSansSymbols2-Regular.ttf",
         ]
     };
-    let mut fonts = egui::FontDefinitions::default();
-    let mut added = false;
-    for path in candidates {
-        if let Ok(bytes) = std::fs::read(path) {
-            let name = format!("system:{path}");
-            fonts.font_data.insert(name.clone(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
-            for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-                fonts.families.entry(family).or_default().push(name.clone());
-            }
-            added = true;
-        }
-    }
-    if added {
-        ctx.set_fonts(fonts);
-    }
+    let found = candidates.iter().filter_map(|path| Some((format!("system:{path}"), std::fs::read(path).ok()?))).collect();
+    ui::fonts(ctx, found);
 }
 
 #[cfg(test)]
