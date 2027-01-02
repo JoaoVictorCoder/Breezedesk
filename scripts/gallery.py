@@ -2,7 +2,7 @@
 """Builds the website's widget gallery in site/gallery/ from gallery/gallery.json:
 
   site/gallery/<id>.breeze     the package people download
-  site/gallery/<id>.png        its picture
+  site/gallery/<id>.png        its picture (unless it is already in site/img/)
   site/gallery/gallery.json    what site/gallery.js shows
 
 The folder is not committed: .github/workflows/pages.yml runs this before
@@ -62,8 +62,10 @@ def build(entry, owners):
         if not all(entry[field].get(lang) for lang in ("en", "pt")):
             fail(f"{wid}: {field} needs en and pt")
     widget = ROOT / entry.get("widget", f"gallery/{wid}/{wid}.toml")
-    preview = ROOT / entry.get("preview", f"gallery/{wid}/preview.png")
-    for path in (widget, preview):
+    # A picture for each language when "preview" has {lang}, the same one otherwise.
+    preview = entry.get("preview", f"gallery/{wid}/preview.png")
+    previews = {lang: ROOT / preview.replace("{lang}", lang) for lang in ("en", "pt")}
+    for path in (widget, *previews.values()):
         if not path.is_file():
             fail(f"{wid}: missing {path.relative_to(ROOT)}")
     config = tomllib.loads(widget.read_text("utf-8"))
@@ -76,7 +78,13 @@ def build(entry, owners):
         for name in files:
             # A fixed date, so the same files always make the same package.
             z.writestr(zipfile.ZipInfo(name, (2020, 1, 1, 0, 0, 0)), (widget.parent / name).read_bytes(), zipfile.ZIP_DEFLATED)
-    shutil.copyfile(preview, OUT / f"{wid}.png")
+    images = {}
+    for lang, path in previews.items():
+        if path.is_relative_to(ROOT / "site"):
+            images[lang] = path.relative_to(ROOT / "site").as_posix()
+        else:
+            images[lang] = f"gallery/{wid}.png"
+            shutil.copyfile(path, ROOT / "site" / images[lang])
     bundled = widget.parent == ROOT / "widgets"
     return {
         "id": wid,
@@ -85,6 +93,7 @@ def build(entry, owners):
         "needs": entry.get("needs"),
         "title": entry["title"],
         "description": entry["description"],
+        "image": images,
         "width": config["width"],
         "height": config["height"],
         # Shown on the page, worked out from the widget itself.

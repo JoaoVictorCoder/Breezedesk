@@ -15,4 +15,4 @@ Please:
 - No keys or accounts of yours in the web addresses. Prefer services that need none.
 - Nothing that opens programs or sites the person does not expect from the text they click.
 
-Widgets that come with Breezedesk live in [`widgets/`](../widgets) and are listed in `gallery.json` with `widget` and `preview`.
+Widgets that come with Breezedesk live in [`widgets/`](../widgets) and are listed in `gallery.json` with `widget` and `preview` (`{lang}` in `preview` means a picture for each language).

@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="rain.title">A lightweight Rainmeter alternative for Windows and Linux | Breezedesk</title>
+  <meta name="description" data-i18n-attr="content:rain.desc" content="Breezedesk and Rainmeter compared: visual editor, Linux, skins, file format and license. When each one is the better choice, from the people who make Breezedesk.">
+  <link rel="canonical" href="https://breezedesk.joaovictorcoder.dev/rainmeter-alternative.html">
+  <link rel="alternate" hreflang="en" href="https://breezedesk.joaovictorcoder.dev/rainmeter-alternative.html">
+  <link rel="alternate" hreflang="pt-BR" href="https://breezedesk.joaovictorcoder.dev/pt/alternativa-ao-rainmeter.html">
+  <link rel="alternate" hreflang="x-default" href="https://breezedesk.joaovictorcoder.dev/rainmeter-alternative.html">
+  <script data-en-only>
+    // Portuguese speakers coming from another site go to the Portuguese page, unless they chose English.
+    (function () {
+      var l = null;
+      try { l = localStorage.getItem("breezedesk-lang"); } catch (e) { /* storage unavailable */ }
+      if (/^pt/i.test(l || navigator.language || "") && document.referrer.indexOf(location.origin + "/") !== 0) location.replace("pt/alternativa-ao-rainmeter.html" + location.hash);
+    })();
+  </script>
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Breezedesk">
+  <meta property="og:url" content="https://breezedesk.joaovictorcoder.dev/rainmeter-alternative.html">
+  <meta property="og:title" data-i18n-attr="content:rain.title" content="A lightweight Rainmeter alternative for Windows and Linux | Breezedesk">
+  <meta property="og:description" data-i18n-attr="content:rain.desc" content="Breezedesk and Rainmeter compared: visual editor, Linux, skins, file format and license. When each one is the better choice, from the people who make Breezedesk.">
+  <meta property="og:image" content="https://breezedesk.joaovictorcoder.dev/img/preview.jpg">
+  <meta property="og:image:width" content="1440">
+  <meta property="og:image:height" content="756">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0b0d14">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
+  <link rel="icon" type="image/png" sizes="128x128" href="img/logo.png">
+  <link rel="preload" href="fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="nav" id="nav">
+    <a class="brand" href="./"><img src="img/logo.png" alt="" width="30" height="30"><span>Breezedesk</span></a>
+    <nav class="links" id="links" aria-label="Site">
+      <a href="./#widgets" data-i18n="nav.widgets">Widgets</a>
+      <a href="./#editor" data-i18n="nav.editor">Editor</a>
+      <a href="gallery.html" data-i18n="nav.gallery">Gallery</a>
+      <a href="./#try" data-i18n="nav.try">Try it</a>
+      <a href="./#faq" data-i18n="nav.faq">FAQ</a>
+    </nav>
+    <div class="nav-right">
+      <div class="lang"><a data-lang="en" aria-current="true" href="rainmeter-alternative.html">EN</a><a data-lang="pt" hreflang="pt-BR" lang="pt-BR" aria-label="Português" href="pt/alternativa-ao-rainmeter.html">PT</a></div>
+      <a class="gh" href="https://github.com/JoaoVictorCoder/Breezedesk" aria-label="GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.8.1-.8.1-.8 1.2.1 1.9 1.3 1.9 1.3 1.1 1.9 2.9 1.3 3.6 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.3-3.2-.2-.3-.6-1.6.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.6 18.3 5 18.3 5c.7 1.6.3 2.9.1 3.2.8.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5Z"/></svg></a>
+      <a class="btn dl" href="https://github.com/JoaoVictorCoder/Breezedesk/releases/latest/download/Breezedesk-Setup.exe" data-i18n="cta.short">Download</a>
+      <button class="menu" id="menu" type="button" aria-expanded="false" aria-controls="links" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg></button>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="art-head dusk">
+      <div class="art-in">
+        <div>
+          <h1 data-i18n="rain.h1">A Rainmeter alternative with a visual editor</h1>
+          <p class="lead" data-i18n="rain.lead">Breezedesk does the same job as Rainmeter: it shows widgets on your desktop. The difference is how you make them. You draw them in an editor, and they also run on Linux.</p>
+          <div class="cta"><a class="btn primary big dl" href="https://github.com/JoaoVictorCoder/Breezedesk/releases/latest/download/Breezedesk-Setup.exe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg><span class="dl-label" data-i18n="cta.download">Download for Windows</span></a></div>
+        </div>
+        <div class="art-imgs"><img src="img/en/system.webp" width="280" height="262" data-i18n-attr="alt:alt.system" alt="System monitor widget: CPU, RAM, GPU, disk, temperatures and network"><img src="img/en/gauges.webp" width="320" height="130" data-i18n-attr="alt:alt.gauges" alt="Circular gauges for CPU, RAM, GPU and disk"></div>
+      </div>
+    </section>
+
+    <article class="prose">
+      <p data-i18n="rain.1">We make Breezedesk, so take this page with that in mind. Rainmeter has been around since 2001, is free and open source too, and is the better choice for some people.</p>
+      <h2 data-i18n="rain.2">Side by side</h2>
+      <div class="table" tabindex="0"><table>
+        <tr><td></td><th data-i18n="rain.3.0.1">Breezedesk</th><th data-i18n="rain.3.0.2">Rainmeter</th></tr>
+        <tr><th data-i18n="rain.3.1.0">Systems</th><td data-i18n="rain.3.1.1">Windows 10 and 11, Linux</td><td data-i18n="rain.3.1.2">Windows 7 or newer</td></tr>
+        <tr><th data-i18n="rain.3.2.0">Making a widget</th><td data-i18n="rain.3.2.1">Visual editor with live preview, or a TOML text file</td><td data-i18n="rain.3.2.2">INI text file</td></tr>
+        <tr><th data-i18n="rain.3.3.0">Ready to use</th><td data-i18n="rain.3.3.1">16 widgets, made by the project</td><td data-i18n="rain.3.3.2">Thousands of skins made by the community</td></tr>
+        <tr><th data-i18n="rain.3.4.0">Scripts</th><td data-i18n="rain.3.4.1">LuaJIT, without access to your files</td><td data-i18n="rain.3.4.2">Lua, plus plugins in C++ and C#</td></tr>
+        <tr><th data-i18n="rain.3.5.0">Sharing</th><td data-i18n="rain.3.5.1">One <code>.breeze</code> file</td><td data-i18n="rain.3.5.2">One <code>.rmskin</code> file</td></tr>
+        <tr><th data-i18n="rain.3.6.0">License</th><td data-i18n="rain.3.6.1">MIT</td><td data-i18n="rain.3.6.2">GPL v2</td></tr>
+      </table></div>
+      <h2 data-i18n="rain.4">Choose Breezedesk if</h2>
+      <ul>
+        <li data-i18n="rain.5.0">you want to change colors, texts and sizes with the mouse instead of editing a file;</li>
+        <li data-i18n="rain.5.1">you use Linux, or both Linux and Windows, and want the same widgets on them;</li>
+        <li data-i18n="rain.5.2">you want a clean set of widgets that is ready after installing;</li>
+        <li data-i18n="rain.5.3">you care about it staying out of the way of games: each widget draws in less than half a millisecond, and nothing is measured unless a widget shows it.</li>
+      </ul>
+      <h2 data-i18n="rain.6">Stay with Rainmeter if</h2>
+      <ul>
+        <li data-i18n="rain.7.0">you already have a desktop you like, made with its skins;</li>
+        <li data-i18n="rain.7.1">you want to choose from a huge number of ready skins;</li>
+        <li data-i18n="rain.7.2">you depend on a plugin that only exists there.</li>
+      </ul>
+      <h2 data-i18n="rain.8">Can I bring my skins?</h2>
+      <p data-i18n="rain.9">Not automatically. The formats are different, so a skin has to be made again. Simple ones, such as a clock, a CPU bar or a launcher, take a few minutes in the editor. If you know Rainmeter, the ideas are familiar: a <em>meter</em> is an element, and a <em>measure</em> is a name you write in the text. This is a whole widget:</p>
+      <pre class="code">name = "cpu"
+width = 200
+height = 60
+
+[background]
+color = "#0E0F14B0"
+radius = 16
+
+[[element]]
+type = "text"
+x = 16
+y = 16
+size = 20
+text = "CPU {cpu}%"
+color = "cpu > 80 ? '#FF453A' : '#FFFFFF'"</pre>
+      <p data-i18n="rain.11">Save it in the widgets folder and it appears on the desktop. The <a href="https://github.com/JoaoVictorCoder/Breezedesk#widget-format-widgetstoml">widget guide</a> lists everything you can use.</p>
+      <h2 data-i18n="rain.12">Can I use both?</h2>
+      <p data-i18n="rain.13">Yes. They are separate programs and can run at the same time, so you can try Breezedesk without taking your current desktop apart.</p>
+    </article>
+
+    <nav class="related" aria-label="Breezedesk">
+      <a href="gallery.html" data-i18n="rel.gal">See all 16 widgets in the gallery</a>
+      <a href="desktop-widgets-windows-11.html" data-i18n="rel.win">Put widgets on the Windows 11 desktop</a>
+      <a href="linux-desktop-widgets.html" data-i18n="rel.linux">Desktop widgets on KDE, GNOME and Hyprland</a>
+    </nav>
+
+    <section class="final">
+      <h2 data-i18n="final.title">Give your desktop a breeze</h2>
+      <p data-i18n="final.sub">Free and open source, ready in a minute.</p>
+      <div class="cta"><a class="btn primary big dl" href="https://github.com/JoaoVictorCoder/Breezedesk/releases/latest/download/Breezedesk-Setup.exe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg><span class="dl-label" data-i18n="cta.download">Download for Windows</span></a></div>
+      <p class="alt"><a class="dl-other" href="https://github.com/JoaoVictorCoder/Breezedesk/releases/latest/download/Breezedesk-linux-x86_64.tar.gz" data-i18n="cta.linux">Also for Linux</a> · <a href="https://github.com/JoaoVictorCoder/Breezedesk/releases/latest" data-i18n="final.portable">Portable version and release notes</a></p>
+    </section>
+  </main>
+
+  <footer>
+    <div class="foot">
+      <p><img src="img/logo.png" alt="" width="18" height="18"> Breezedesk · <span data-i18n="footer.mit">MIT License</span> · <span data-i18n="footer.by">made by</span> <a href="https://github.com/JoaoVictorCoder">JoaoVictorCoder</a></p>
+      <nav aria-label="Breezedesk">
+        <a href="desktop-widgets-windows-11.html" data-i18n="footer.win">Widgets for Windows 11</a>
+        <a href="linux-desktop-widgets.html" data-i18n="footer.linux">Widgets for Linux</a>
+        <a href="rainmeter-alternative.html" data-i18n="footer.rain">Rainmeter alternative</a>
+        <a href="gallery.html" data-i18n="gal.h1">Widget gallery</a>
+      </nav>
+      <nav aria-label="GitHub">
+        <a href="https://github.com/JoaoVictorCoder/Breezedesk" data-i18n="footer.source">Source code</a>
+        <a href="https://github.com/JoaoVictorCoder/Breezedesk/releases" data-i18n="footer.releases">Releases</a>
+        <a href="https://github.com/JoaoVictorCoder/Breezedesk/blob/main/CHANGELOG.md" data-i18n="footer.changes">What's new</a>
+        <a href="https://github.com/JoaoVictorCoder/Breezedesk#widget-format-widgetstoml" data-i18n="footer.docs">Widget guide</a>
+        <a href="https://github.com/JoaoVictorCoder/Breezedesk/blob/main/CODE_SIGNING_POLICY.md" data-i18n="footer.signing">Code signing policy</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

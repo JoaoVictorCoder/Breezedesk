@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>https://breezedesk.joaovictorcoder.dev/</loc>
-    <changefreq>weekly</changefreq>
-    <priority>1.0</priority>
-  </url>
-  <url>
-    <loc>https://breezedesk.joaovictorcoder.dev/gallery.html</loc>
-    <changefreq>weekly</changefreq>
-    <priority>0.8</priority>
-  </url>
+  <url><loc>https://breezedesk.joaovictorcoder.dev/</loc></url>
+  <url><loc>https://breezedesk.joaovictorcoder.dev/pt/</loc></url>
+  <url><loc>https://breezedesk.joaovictorcoder.dev/gallery.html</loc></url>
+  <url><loc>https://breezedesk.joaovictorcoder.dev/pt/gallery.html</loc></url>
+  <url><loc>https://breezedesk.joaovictorcoder.dev/desktop-widgets-windows-11.html</loc></url>
+  <url><loc>https://breezedesk.joaovictorcoder.dev/pt/widgets-windows-11.html</loc></url>
+  <url><loc>https://breezedesk.joaovictorcoder.dev/linux-desktop-widgets.html</loc></url>
+  <url><loc>https://breezedesk.joaovictorcoder.dev/pt/widgets-linux.html</loc></url>
+  <url><loc>https://breezedesk.joaovictorcoder.dev/rainmeter-alternative.html</loc></url>
+  <url><loc>https://breezedesk.joaovictorcoder.dev/pt/alternativa-ao-rainmeter.html</loc></url>
 </urlset>

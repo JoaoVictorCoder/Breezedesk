@@ -5,6 +5,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this p
 ## [Unreleased]
 ### Changed
 - The website moved to https://breezedesk.joaovictorcoder.dev/. Links to the old address redirect to it.
+- **New website**: an example desktop where the widgets can be dragged and turned off, pictures with sample data, the new editor, and pages for Windows 11, Linux and people coming from Rainmeter. The Portuguese version has its own pages, so search engines can show it. Fonts come from the site itself, not from Google.
 
 ## [0.13.0] - 2027-01-02
 ### Added
