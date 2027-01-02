@@ -5,7 +5,8 @@
 //! with "Auto-save" on, changes show up on the desktop while you drag values.
 //!
 //! The widget itself is in the middle, drawn by Breezedesk's own engine
-//! (preview.rs), and is edited with the mouse (canvas.rs). The panel beside it
+//! (preview.rs), and is edited with the mouse (canvas.rs), like a drawing: shapes,
+//! points (nodes.rs), layers (layers.rs). The panel beside it
 //! shows the few settings that matter for what is selected (panel.rs), with
 //! friendly names and the right control (fields.rs, controls.rs). Anything else,
 //! even what the editor does not know, is under "More options".
@@ -15,7 +16,10 @@
 mod canvas;
 mod controls;
 mod fields;
+mod geometry;
 mod i18n;
+mod layers;
+mod nodes;
 mod panel;
 mod preview;
 mod templates;
@@ -26,13 +30,14 @@ use canvas::Canvas;
 use controls::Opts;
 use eframe::egui::{self, Color32, RichText};
 use i18n::t;
+use layers::Layers;
 use panel::{Ask, Op};
 use preview::Preview;
 use ui::icon;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
-use toml_edit::{value, ArrayOfTables, DocumentMut, Item, Table};
+use toml_edit::{value, DocumentMut, Table};
 
 // ------------------------------------------------------------------ files
 
@@ -264,6 +269,8 @@ struct Settings {
     technical: bool,
     welcomed: bool,
     auto_save: bool,
+    /// Grid and rulers over the widget.
+    grid: bool,
 }
 
 impl Settings {
@@ -279,6 +286,7 @@ impl Settings {
             technical: v["technical_names"].as_bool().unwrap_or(false),
             welcomed: v["welcomed"].as_bool().unwrap_or(false),
             auto_save: v["auto_save"].as_bool().unwrap_or(true),
+            grid: v["grid"].as_bool().unwrap_or(false),
         }
     }
 
@@ -288,6 +296,7 @@ impl Settings {
             "technical_names": self.technical,
             "welcomed": self.welcomed,
             "auto_save": self.auto_save,
+            "grid": self.grid,
         });
         let _ = std::fs::write(Settings::path(dir), serde_json::to_string_pretty(&v).unwrap_or_default());
     }
@@ -311,6 +320,7 @@ enum Dialog {
     Welcome,
     NewWidget,
     AddElement,
+    Shortcuts,
 }
 
 struct Editor {
@@ -331,9 +341,10 @@ struct Editor {
     /// Last committed content of each file (the "before" of the next step).
     baseline: HashMap<PathBuf, String>,
     dialog: Dialog,
-    /// The selected element, if any (None: the widget itself).
-    element: Option<usize>,
+    /// The selected elements (none: the widget itself).
+    sel: Vec<usize>,
     canvas: Canvas,
+    layers: Layers,
     preview: Preview,
     #[cfg(not(windows))]
     control: Option<control::Status>,
@@ -357,8 +368,9 @@ impl Editor {
             undo: Vec::new(),
             redo: Vec::new(),
             baseline: HashMap::new(),
-            element: None,
+            sel: Vec::new(),
             canvas: Canvas::default(),
+            layers: Layers::default(),
             preview: Preview::new(),
             dir,
             #[cfg(not(windows))]
@@ -402,8 +414,10 @@ impl Editor {
     /// Shows another widget.
     fn open(&mut self, i: usize) {
         self.selected = i;
-        self.element = None;
+        self.sel.clear();
         self.canvas.cancel();
+        self.canvas.reset_view();
+        self.layers = Layers::default();
         self.status_undo = false;
     }
 
@@ -537,6 +551,7 @@ impl Editor {
     }
 
     fn undo(&mut self) {
+        self.layers = Layers::default();
         self.commit_undo();
         let Some(step) = self.undo.pop() else {
             self.status = t("Nada para desfazer.", "Nothing to undo.").into();
@@ -586,7 +601,7 @@ impl Editor {
                 self.push_step(Step { path: path.clone(), before: None, after: Some(body) });
                 self.reload_list();
                 self.select_path(&path);
-                self.element = None;
+                self.sel.clear();
                 self.status = format!("{} \"{name}\". {}", t("Widget criado:", "Widget created:"), t("Clique nas partes dele para mudar.", "Click its parts to change them."));
             }
             Err(e) => self.status = format!("{} {e}", t("Não foi possível criar o widget:", "Could not create the widget:")),
@@ -603,7 +618,7 @@ impl Editor {
                 self.baseline.remove(&path);
                 self.files.retain(|f| f.path != path);
                 self.reload_list();
-                self.element = None;
+                self.sel.clear();
                 self.status = format!("{} \"{name}\".", t("Widget excluído:", "Widget deleted:"));
                 self.status_undo = true;
             }
@@ -630,7 +645,7 @@ impl Editor {
                 self.push_step(Step { path: path.clone(), before: None, after: Some(body) });
                 self.reload_list();
                 self.select_path(&path);
-                self.element = None;
+                self.sel.clear();
                 self.status = format!("{} \"{name}\".", t("Cópia criada:", "Copy created:"));
             }
             Err(e) => self.status = format!("{} {e}", t("Não foi possível duplicar:", "Could not duplicate:")),
@@ -734,6 +749,9 @@ impl Editor {
 // ------------------------------------------------------------------ elements
 
 fn element_title(tb: &Table) -> String {
+    if let Some(name) = tb.get("name").and_then(|v| v.as_str()).filter(|n| !n.trim().is_empty()) {
+        return name.trim().into();
+    }
     let ty = tb.get("type").and_then(|v| v.as_str()).unwrap_or("?");
     let detail = match ty {
         "bar" | "ring" | "graph" => tb.get("value").or_else(|| tb.get("source")).map(|v| {
@@ -787,12 +805,7 @@ fn add_element(doc: &mut DocumentMut, ty: &str, dir: &Path) -> Option<usize> {
             doc["height"] = value(new_bottom);
         }
     }
-    if !doc.contains_key("element") {
-        doc["element"] = Item::ArrayOfTables(ArrayOfTables::new());
-    }
-    let aot = doc.get_mut("element").and_then(|i| i.as_array_of_tables_mut())?;
-    aot.push(el);
-    Some(aot.len() - 1)
+    panel::push(doc, el)
 }
 
 // ------------------------------------------------------------------ dialogs
@@ -817,6 +830,24 @@ fn card(ui: &mut egui::Ui, picture: Option<(egui::TextureId, egui::Vec2)>, title
     r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, title));
     r.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
+
+/// Keys and mouse: (keys, Portuguese, English).
+const SHORTCUTS: &[(&str, &str, &str)] = &[
+    ("V  R  O  L  P  T", "Selecionar, retângulo, elipse, linha, caneta, texto", "Select, rectangle, ellipse, line, pen, text"),
+    ("Shift + clique / click", "Seleciona mais de um. Arraste no vazio para pegar vários", "Selects more than one. Drag on empty space to take several"),
+    ("Ctrl + A", "Seleciona tudo", "Selects everything"),
+    ("2x", "Dois cliques: editar os pontos de uma forma, ou o texto", "Double-click: edit the points of a shape, or the text"),
+    ("Shift", "Ao arrastar: reto, quadrado ou de 15 em 15 graus. Nas alças: mantém a proporção (em imagens, solta)", "While dragging: straight, square or every 15 degrees. On handles: keeps the proportions (on pictures, frees them)"),
+    ("Alt", "Ao arrastar: sem encaixar em nada", "While dragging: does not snap to anything"),
+    ("Ctrl + C  X  V  D", "Copiar, recortar, colar (também em outro widget), duplicar", "Copy, cut, paste (in another widget too), duplicate"),
+    ("← ↑ → ↓", "Move 1 pixel (com Shift, 10)", "Moves 1 pixel (with Shift, 10)"),
+    ("Page Up / Page Down", "Uma camada para frente / para trás", "One layer forward / backward"),
+    ("Home / End", "Na frente de tudo / atrás de tudo", "In front of / behind everything"),
+    ("Ctrl + mouse, Ctrl + / -", "Aproximar e afastar. Ctrl 0 mostra o widget inteiro", "Zoom in and out. Ctrl 0 shows the whole widget"),
+    ("Space", "Espaço ou botão do meio, e arraste: move a vista", "Space or the middle button, and drag: moves the view"),
+    ("G", "Grade e réguas", "Grid and rulers"),
+    ("Ctrl + Z / Y / S", "Desfazer, refazer, salvar", "Undo, redo, save"),
+];
 
 const CARD: f32 = 208.0;
 
@@ -906,6 +937,25 @@ impl Editor {
                     self.dialog = Dialog::None;
                 }
             }
+            Dialog::Shortcuts => {
+                let title = t("Atalhos", "Shortcuts");
+                let about = t("Para trabalhar mais rápido. Tudo também está nos botões e menus.", "To work faster. Everything is also in the buttons and menus.");
+                let (_, close) = ui::dialog(ctx, "shortcuts", title, about, t("Fechar", "Close"), |ui| {
+                    ui.set_width(600.0);
+                    egui::ScrollArea::vertical().max_height((ui.ctx().content_rect().height() - 180.0).max(200.0)).show(ui, |ui| {
+                        egui::Grid::new("keys").num_columns(2).spacing([18.0, 7.0]).show(ui, |ui| {
+                            for (keys, pt, en) in SHORTCUTS {
+                                ui.label(ui::strong(*keys));
+                                ui.add(egui::Label::new(t(pt, en)).wrap());
+                                ui.end_row();
+                            }
+                        });
+                    });
+                });
+                if close {
+                    self.dialog = Dialog::None;
+                }
+            }
             Dialog::AddElement => {
                 let list = templates::element_cards();
                 let mut cancel = false;
@@ -928,7 +978,8 @@ impl Editor {
                     let dir = self.dir.clone();
                     let doc = self.files.get_mut(self.selected).and_then(|f| f.doc.as_mut());
                     if let Some(new) = doc.and_then(|d| add_element(d, list[i].ty, &dir).inspect(|n| panel::match_background(d, *n))) {
-                        self.element = Some(new);
+                        self.sel = vec![new];
+                        self.canvas.cancel();
                         self.status = format!("{} {}.", t("Adicionado:", "Added:"), list[i].title);
                         self.changed();
                     }
@@ -987,6 +1038,9 @@ impl Editor {
         if ui::item(ui, icon::INFO, t("Mostrar a introdução", "Show the introduction")).clicked() {
             self.dialog = Dialog::Welcome;
         }
+        if ui::item(ui, icon::KEYBOARD, t("Atalhos", "Shortcuts")).clicked() {
+            self.dialog = Dialog::Shortcuts;
+        }
         ui::menu_separator(ui);
         let auto = ui::option(ui, self.settings.auto_save, t("Salvar automaticamente", "Auto-save"))
             .on_hover_text(t("Salva enquanto você edita: as mudanças aparecem na área de trabalho na hora.", "Saves while you edit: changes appear on the desktop right away."));
@@ -1018,7 +1072,7 @@ impl Editor {
         ui.add_space(2.0);
         let mut toggled = None;
         let mut open = None;
-        egui::ScrollArea::vertical().max_height((ui.available_height() - 50.0).max(80.0)).auto_shrink([false, true]).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("files").max_height(if self.sel_doc().is_some() { ((ui.available_height() - 50.0) * 0.42).max(80.0) } else { (ui.available_height() - 50.0).max(80.0) }).auto_shrink([false, true]).show(ui, |ui| {
             for (i, f) in self.files.iter().enumerate() {
                 ui.horizontal(|ui| {
                     let mut on = f.enabled();
@@ -1042,7 +1096,7 @@ impl Editor {
         if let Some(i) = open.filter(|i| *i != self.selected) {
             self.open(i);
         } else if open.is_some() {
-            self.element = None;
+            self.sel.clear();
         }
         if let Some((i, on)) = toggled {
             if i != self.selected {
@@ -1053,22 +1107,49 @@ impl Editor {
             }
             self.changed();
         }
-        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-            ui.add_space(6.0);
-            ui.add_enabled_ui(!self.files.is_empty(), |ui| {
-                ui.horizontal(|ui| {
-                    if ui.add(ui::Button::new(t("Copiar", "Copy")).ghost()).on_hover_text(t("Cria uma cópia deste widget.", "Makes a copy of this widget.")).clicked() {
-                        self.duplicate_selected();
-                    }
-                    if ui.add(ui::Button::new(t("Enviar", "Share")).ghost()).on_hover_text(t("Cria um arquivo .breeze para compartilhar este widget.", "Creates a .breeze file to share this widget.")).clicked() {
-                        self.export_package();
-                    }
-                    if ui.add(ui::Button::new(t("Excluir", "Delete")).ghost()).on_hover_text(t("Dá para desfazer com Ctrl+Z. Uma cópia fica na pasta .deleted.", "Ctrl+Z undoes it. A copy is kept in the .deleted folder.")).clicked() {
-                        self.delete_selected();
-                    }
-                });
+        ui.add_space(4.0);
+        ui.add_enabled_ui(!self.files.is_empty(), |ui| {
+            ui.horizontal(|ui| {
+                if ui.add(ui::Button::new(t("Copiar", "Copy")).ghost()).on_hover_text(t("Cria uma cópia deste widget.", "Makes a copy of this widget.")).clicked() {
+                    self.duplicate_selected();
+                }
+                if ui.add(ui::Button::new(t("Enviar", "Share")).ghost()).on_hover_text(t("Cria um arquivo .breeze para compartilhar este widget.", "Creates a .breeze file to share this widget.")).clicked() {
+                    self.export_package();
+                }
+                if ui.add(ui::Button::new(t("Excluir", "Delete")).ghost()).on_hover_text(t("Dá para desfazer com Ctrl+Z. Uma cópia fica na pasta .deleted.", "Ctrl+Z undoes it. A copy is kept in the .deleted folder.")).clicked() {
+                    self.delete_selected();
+                }
             });
         });
+        self.layer_list(ui);
+    }
+
+    fn sel_doc(&self) -> Option<&DocumentMut> {
+        self.files.get(self.selected)?.doc.as_ref()
+    }
+
+    /// The parts of the widget, under the list of widgets.
+    fn layer_list(&mut self, ui: &mut egui::Ui) {
+        let Some(doc) = self.files.get(self.selected).and_then(|f| f.doc.as_ref()) else { return };
+        let titles = titles(doc, &self.preview);
+        ui.add_space(6.0);
+        ui::separator(ui);
+        ui.add_space(6.0);
+        let mut ask = None;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(t("Partes do widget", "Parts of the widget")).small().weak())
+                .on_hover_text(t("O que está em cima na lista fica na frente. Arraste para mudar a ordem; dois cliques para dar um nome.", "What is higher in the list is in front. Drag to change the order; double-click to name it."));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.add(ui::Button::new(t("Adicionar", "Add")).icon(icon::PLUS)).clicked() {
+                    ask = Some(Ask::AddElement);
+                }
+            });
+        });
+        let (layers, sel) = (&mut self.layers, &self.sel);
+        egui::ScrollArea::vertical().id_salt(("layers", self.selected)).auto_shrink([false, false]).show(ui, |ui| ask = layers.show(ui, doc, sel, &titles).or(ask.take()));
+        if let Some(a) = ask {
+            self.answer(a, ui.ctx());
+        }
     }
 
     /// No widget yet, or one that can't be edited here. True if one can.
@@ -1101,12 +1182,12 @@ impl Editor {
         let o = Opts { technical: self.settings.technical, dir: &dir };
         let mut ask = None;
         let mut changed = false;
-        let element = self.element;
+        let sel = self.sel.clone();
         let (new_var, error) = (&mut self.new_var, &self.preview.error);
         if let Some(doc) = self.files.get_mut(self.selected).and_then(|f| f.doc.as_mut()) {
-            let titles = titles(doc, &self.preview);
+            let shape = if let [i] = sel[..] { self.preview.shape(i) } else { None };
             // Each page scrolls on its own, and starts at its top.
-            egui::ScrollArea::vertical().id_salt(("panel", self.selected, element)).auto_shrink([false, false]).show(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt(("panel", self.selected, &sel)).auto_shrink([false, false]).show(ui, |ui| {
                 // Room for the scroll bar, which is drawn over the page.
                 ui.set_max_width(ui.available_width() - 10.0);
                 ui.add_space(8.0);
@@ -1114,9 +1195,10 @@ impl Editor {
                     ui::alert(ui, t("O desenho não mostra a última mudança: algo está incompleto ou errado.", "The picture does not show the last change: something is incomplete or wrong."), e);
                     ui.add_space(6.0);
                 }
-                changed = match element {
-                    Some(i) => panel::element(ui, doc, i, &o, &mut ask),
-                    None => panel::widget(ui, doc, &o, new_var, &mut ask, &titles),
+                changed = match sel[..] {
+                    [] => panel::widget(ui, doc, &o, new_var),
+                    [i] => panel::element(ui, doc, i, shape, &o, &mut ask),
+                    _ => panel::many(ui, doc, &sel, &o, &mut ask),
                 };
                 ui.add_space(30.0);
             });
@@ -1124,19 +1206,98 @@ impl Editor {
         if changed {
             self.changed();
         }
-        match ask {
-            Some(Ask::AddElement) => self.dialog = Dialog::AddElement,
-            Some(Ask::Select(i)) => self.element = i,
-            Some(Ask::Element(i, op)) => self.element_op(i, op),
-            None => {}
+        if let Some(a) = ask {
+            self.answer(a, ui.ctx());
         }
     }
 
-    fn element_op(&mut self, i: usize, op: Op) {
-        if let Some(doc) = self.files.get_mut(self.selected).and_then(|f| f.doc.as_mut()) {
-            self.element = panel::element_op(doc, i, op);
+    /// Does what a button, a menu or a key asked for.
+    fn answer(&mut self, ask: Ask, ctx: &egui::Context) {
+        let Some(doc) = self.files.get_mut(self.selected).and_then(|f| f.doc.as_mut()) else { return };
+        let before = doc.to_string();
+        match ask {
+            Ask::AddElement => self.dialog = Dialog::AddElement,
+            Ask::Select(new) => {
+                self.sel = new;
+                self.canvas.cancel();
+            }
+            Ask::Points => self.canvas.points = !self.canvas.points,
+            Ask::Op(op) => {
+                self.sel = panel::element_op(doc, &self.sel, op);
+                self.canvas.cancel();
+            }
+            Ask::Align(how) => {
+                let page = egui::Rect::from_min_size(egui::Pos2::ZERO, self.preview.size().unwrap_or_default());
+                let these: Vec<(usize, egui::Rect)> = self.sel.iter().filter_map(|i| Some((*i, self.preview.shape(*i)?.around()))).collect();
+                let boxes: Vec<egui::Rect> = these.iter().map(|b| b.1).collect();
+                for ((i, _), by) in these.iter().zip(geometry::align(&boxes, page, how)) {
+                    if let Some(tb) = geometry::element_mut(doc, *i) {
+                        geometry::move_by(tb, &tb.clone(), by);
+                    }
+                }
+            }
+            Ask::Flip(sideways) => {
+                if let [i] = self.sel[..] {
+                    if let (Some(s), Some(tb)) = (self.preview.shape(i), geometry::element_mut(doc, i)) {
+                        geometry::flip(tb, s.rect, sideways);
+                    }
+                }
+            }
+            Ask::Copy => {
+                let text = panel::copy(doc, &self.sel);
+                if !text.is_empty() {
+                    ctx.copy_text(text);
+                }
+            }
+            // The text comes later, as a paste event.
+            Ask::Paste => ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste),
+            Ask::Move(from, to) => {
+                self.sel = panel::reorder(doc, from, to).into_iter().collect();
+                self.canvas.cancel();
+            }
+            Ask::Show(i) => {
+                if let Some(tb) = geometry::element_mut(doc, i) {
+                    match layers::shown(tb) {
+                        Some(true) => tb["visible"] = value(false),
+                        Some(false) => _ = tb.remove("visible"),
+                        None => {} // an expression is not thrown away by a click
+                    }
+                }
+            }
+            Ask::Lock(i) => {
+                if let Some(tb) = geometry::element_mut(doc, i) {
+                    if geometry::locked(tb) {
+                        tb.remove("locked");
+                    } else {
+                        tb["locked"] = value(true);
+                    }
+                }
+            }
+            Ask::Name(i, name) => {
+                if let Some(tb) = geometry::element_mut(doc, i) {
+                    if name.is_empty() {
+                        tb.remove("name");
+                    } else if tb.get("name").and_then(|v| v.as_str()) != Some(&name) {
+                        tb["name"] = value(name);
+                    }
+                }
+            }
+        }
+        if doc.to_string() != before {
             self.changed();
         }
+    }
+
+    fn paste(&mut self, text: &str) {
+        let Some(doc) = self.files.get_mut(self.selected).and_then(|f| f.doc.as_mut()) else { return };
+        let new = panel::paste(doc, text);
+        if new.is_empty() {
+            self.status = t("Nada para colar: copie um elemento primeiro.", "Nothing to paste: copy an element first.").into();
+            return;
+        }
+        self.sel = new;
+        self.canvas.cancel();
+        self.changed();
     }
 
     fn canvas(&mut self, ui: &mut egui::Ui) {
@@ -1144,35 +1305,94 @@ impl Editor {
         let Some(doc) = file.doc.as_mut() else { return };
         self.preview.set(doc, &file.path);
         let titles = titles(doc, &self.preview);
-        if self.canvas.show(ui, &mut self.preview, doc, &mut self.element, &titles) {
+        let grid = self.settings.grid;
+        let out = self.canvas.show(ui, &mut self.preview, doc, &mut self.sel, &titles, &mut self.settings.grid);
+        if out.changed {
             self.changed();
             // Drawn again without waiting for the next mouse move.
             ui.ctx().request_repaint();
         }
+        if grid != self.settings.grid {
+            self.save_settings();
+        }
+        if let Some(a) = out.ask {
+            self.answer(a, ui.ctx());
+        }
     }
 
-    /// Keys for the selected element, when no field is being typed in.
-    fn element_keys(&mut self, ctx: &egui::Context) {
-        let Some(i) = self.element else { return };
+    /// Keys for the drawing, when no field is being typed in. True if one was used.
+    fn canvas_keys(&mut self, ctx: &egui::Context) -> bool {
         use egui::Key;
-        let (del, dup, esc, step) = ctx.input(|n| {
-            let far = if n.modifiers.shift { 10.0 } else { 1.0 };
-            let k = |k: Key| n.key_pressed(k) as i32 as f32 * far;
-            (n.key_pressed(Key::Delete), n.modifiers.command && n.key_pressed(Key::D), n.key_pressed(Key::Escape), egui::vec2(k(Key::ArrowRight) - k(Key::ArrowLeft), k(Key::ArrowDown) - k(Key::ArrowUp)))
-        });
-        if del {
-            self.element_op(i, Op::Delete);
-        } else if dup {
-            self.element_op(i, Op::Duplicate);
-        } else if esc {
-            self.element = None;
-        } else if step != egui::Vec2::ZERO {
-            if let Some(tb) = self.files.get_mut(self.selected).and_then(|f| f.doc.as_mut()).and_then(|d| canvas::element_mut(d, i)) {
-                let start = tb.clone();
-                canvas::move_by(tb, &start, step);
+        let Some(doc) = self.files.get_mut(self.selected).and_then(|f| f.doc.as_mut()) else { return false };
+        if let Some(changed) = self.canvas.keys(ctx, doc, &mut self.sel) {
+            if changed {
                 self.changed();
             }
+            return true;
         }
+        let n = doc.get("element").and_then(|e| e.as_array_of_tables()).map_or(0, |a| a.len());
+        let free: Vec<usize> = (0..n).filter(|i| geometry::element(doc, *i).is_some_and(|tb| !geometry::locked(tb))).collect();
+        let hit = |k: Key| ctx.input(|i| i.key_pressed(k) && !i.modifiers.command);
+        let with_ctrl = |k: Key| ctx.input(|i| i.modifiers.command && i.key_pressed(k));
+        let (mut copy, mut cut, mut pasted) = (false, false, None);
+        ctx.input(|i| {
+            for e in &i.events {
+                match e {
+                    egui::Event::Copy => copy = true,
+                    egui::Event::Cut => cut = true,
+                    egui::Event::Paste(s) => pasted = Some(s.clone()),
+                    _ => {}
+                }
+            }
+        });
+        if let Some(text) = pasted {
+            self.paste(&text);
+            return true;
+        }
+        if with_ctrl(Key::A) {
+            self.sel = free;
+            return true;
+        }
+        if hit(Key::G) {
+            self.settings.grid ^= true;
+            self.save_settings();
+            return true;
+        }
+        if self.sel.is_empty() {
+            return false;
+        }
+        if copy || cut {
+            self.answer(Ask::Copy, ctx);
+        }
+        let op = [
+            (cut || hit(Key::Delete) || hit(Key::Backspace), Op::Delete),
+            (with_ctrl(Key::D), Op::Duplicate),
+            (hit(Key::PageUp), Op::Front),
+            (hit(Key::PageDown), Op::Back),
+            (hit(Key::Home), Op::ToFront),
+            (hit(Key::End), Op::ToBack),
+        ];
+        if let Some((_, op)) = op.into_iter().find(|o| o.0) {
+            self.answer(Ask::Op(op), ctx);
+            return true;
+        }
+        if hit(Key::Escape) {
+            self.sel.clear();
+            return true;
+        }
+        let by = canvas::arrows_pressed(ctx);
+        if by == egui::Vec2::ZERO {
+            return copy;
+        }
+        if let Some(doc) = self.files.get_mut(self.selected).and_then(|f| f.doc.as_mut()) {
+            for i in self.sel.iter().filter(|i| free.contains(i)) {
+                if let Some(tb) = geometry::element_mut(doc, *i) {
+                    geometry::move_by(tb, &tb.clone(), by);
+                }
+            }
+        }
+        self.changed();
+        true
     }
 }
 
@@ -1191,13 +1411,25 @@ impl eframe::App for Editor {
         if save {
             self.save_all();
         }
+        // Zoom the widget, not the whole window as egui does by itself.
+        let zoom = ctx.input_mut(|i| {
+            let mut ctrl = |k| i.consume_key(egui::Modifiers::COMMAND, k);
+            let (near, far, all) = (ctrl(egui::Key::Plus) | ctrl(egui::Key::Equals), ctrl(egui::Key::Minus), ctrl(egui::Key::Num0));
+            if all { Some(0.0) } else if near { Some(1.25) } else if far { Some(0.8) } else { None }
+        });
+        match zoom {
+            Some(0.0) => self.canvas.reset_view(),
+            Some(k) => self.canvas.zoom_by(k),
+            None => {}
+        }
         if !typing && self.dialog == Dialog::None && !self.canvas.dragging() {
-            if undo {
-                self.undo();
-            } else if redo {
-                self.redo();
-            } else {
-                self.element_keys(ctx);
+            // The pen takes Ctrl+Z to remove its last point.
+            if !self.canvas_keys(ctx) {
+                if undo {
+                    self.undo();
+                } else if redo {
+                    self.redo();
+                }
             }
         }
         // A drag is one step to undo, however long it takes.
@@ -1328,7 +1560,7 @@ mod tests {
             let _ = std::fs::remove_dir_all(&d);
             std::fs::create_dir_all(&d).unwrap();
             // English, whatever the machine uses.
-            Settings { language: "en".into(), technical: false, welcomed: true, auto_save: true }.save(&d);
+            Settings { language: "en".into(), technical: false, welcomed: true, auto_save: true, grid: false }.save(&d);
             Folder(d)
         }
         fn write(&self, file: &str, text: &str) {
@@ -1525,10 +1757,10 @@ mod tests {
     #[test]
     fn settings_are_remembered() {
         let d = Folder::new("settings");
-        let s = Settings { language: "pt".into(), technical: true, welcomed: true, auto_save: false };
+        let s = Settings { language: "pt".into(), technical: true, welcomed: true, auto_save: false, grid: true };
         s.save(&d.0);
         let s = Settings::load(&d.0);
-        assert!(s.language == "pt" && s.technical && s.welcomed && !s.auto_save);
+        assert!(s.language == "pt" && s.technical && s.welcomed && !s.auto_save && s.grid);
         for text in ["", "{}", "[1]", "broken"] {
             d.write(".breezedesk-editor.json", text);
             let s = Settings::load(&d.0);

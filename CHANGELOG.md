@@ -3,6 +3,18 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- **The editor works like a vector drawing program:**
+  - **Tools** for rectangles, ellipses, lines, free shapes (pen) and texts. Double-click a shape to edit its points and curves.
+  - **Select several** parts (Shift+click, or drag a box around them) to move, resize, recolor or delete them together.
+  - **Eight handles** to resize from any side, and one to turn. Position, size and rotation can also be typed.
+  - **Align** to the widget or to each other, and space evenly.
+  - **Layers**: the parts of the widget are always listed on the left. Drag to change the order, hide, lock or rename them.
+  - **Zoom** (Ctrl and the mouse wheel) and pan (wheel, middle button or Space), with an optional **grid and rulers**.
+  - **Copy and paste** parts, also between widgets, and a right-click menu. *Menu > Shortcuts* lists every key.
+- **`path` element**: any shape made of lines and curves, written like an SVG path, with a fill and/or a line.
+- `name` and `locked` on any element, used only by the editor.
+
 ### Changed
 - **New look for the editor**, with the components of [shadcn for egui](https://github.com/FerrisMind/shadcn-rs): buttons, switches, lists, sliders, text fields, menus and dialogs. Every setting is where it was; the background styles are now a grid and the language is chosen directly in *Menu*.
 

@@ -424,11 +424,12 @@ fn control(ui: &mut egui::Ui, key: &str, field: &Field, v: &Value, o: &Opts) -> 
             let mut text = s.value().clone();
             let mut changed = false;
             let mut own = true;
+            let focus = key == "text" && ui::wants_text(ui.ctx());
             // Text that is just one piece of data: shown by its name, not as code.
             if key == "text" {
                 let own_id = ui.id().with("own-text");
                 let preset = fields::insert_label(&text);
-                own = preset.is_none() || ui.data(|d| d.get_temp(own_id)).unwrap_or(false);
+                own = focus || preset.is_none() || ui.data(|d| d.get_temp(own_id)).unwrap_or(false);
                 let shown = preset.filter(|_| !own).unwrap_or(t("Meu próprio texto", "My own text"));
                 ui::select(ui, shown, text_width(ui), |ui| {
                     if ui::option(ui, own, t("Meu próprio texto", "My own text")).clicked() {
@@ -447,7 +448,11 @@ fn control(ui: &mut egui::Ui, key: &str, field: &Field, v: &Value, o: &Opts) -> 
             }
             if own {
                 let width = text_width(ui);
-                changed |= if key == "text" { ui::textarea(ui, "text", &mut text, width) } else { ui::input(ui, "text", &mut text, width, "") }.changed();
+                let r = if key == "text" { ui::textarea(ui, "text", &mut text, width) } else { ui::input(ui, "text", &mut text, width, "") };
+                if focus {
+                    r.request_focus();
+                }
+                changed |= r.changed();
                 if key != "url" {
                     let b = ui.add(ui::Button::new(t("Inserir dado", "Insert data")).icon(icon::PLUS)).on_hover_text(t("Adiciona ao texto um dado que se atualiza sozinho.", "Adds data that updates by itself to the text."));
                     ui::menu(ui, &b, 240.0, |ui| {
