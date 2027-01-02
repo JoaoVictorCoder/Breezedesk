@@ -27,6 +27,7 @@ Cargo workspace with three crates: the app (`.`), the engine it shares with the 
 | `src/media.rs`, `src/audio.rs` | Now playing (Windows media controls / MPRIS), audio loopback + FFT |
 | `src/web.rs` | `[[web]]` downloads: JSON, RSS/Atom, text (one background thread) |
 | `src/script.rs` | Embedded LuaJIT (`mlua`, vendored), sandboxed |
+| `src/path.rs` | The `d` of `path` elements: reads and writes SVG path data |
 | `src/actions.rs` | Click actions |
 | `src/store.rs` | Values a widget keeps between runs (`!save:`, `breezedesk.save`), in `widgets/.data/` |
 | `src/input.rs` | Typing in `input` elements: focus, caret, editing (platform independent). The window code only turns key events into `input::Key` |
@@ -36,7 +37,7 @@ Cargo workspace with three crates: the app (`.`), the engine it shares with the 
 | `src/desk.rs`, `src/sysfont.rs`, `src/locale.rs`, `src/log.rs` | Shared desktop bits, system fonts, date language, log file |
 | `src/win.rs`, `src/tray.rs` | **Windows only**: layered windows, input, timers, blur, tray, settings |
 | `src/linux/` | **Linux only**: event loop (`mod.rs`), `wayland.rs` (layer-shell), `x11.rs` (ARGB windows, used on GNOME), `keys.rs` (keyboard layouts and accents, libxkbcommon), `tray.rs` (StatusNotifierItem), `ipc.rs` (control socket), `sys.rs` |
-| `editor/src/` | Breezedesk Editor (egui/eframe, glow), a separate exe. Edits the widget TOML with `toml_edit`, keeping comments. `main.rs`: app, undo/redo, dialogs, menus; `preview.rs`: runs the widget with the engine and draws it; `canvas.rs`: select, drag and resize with the mouse; `panel.rs`: the few settings shown first for each element (`essentials`), background styles, order of the elements; `fields.rs`: friendly name, hint, group, control and default of every known key (defaults must match `src/config.rs`); `controls.rs`: the input controls; `templates.rs`: new-widget templates and new-element presets; `i18n.rs`: PT/EN strings |
+| `editor/src/` | Breezedesk Editor (egui/eframe, glow), a separate exe. Edits the widget TOML with `toml_edit`, keeping comments. `main.rs`: app, undo/redo, dialogs, menus; `preview.rs`: runs the widget with the engine and draws it; `canvas.rs`: the drawing area and its tools (select, draw, pen, zoom); `geometry.rs`: moving, resizing, turning and aligning elements, without drawing (tested); `nodes.rs`: the points of a path; `layers.rs`: the list of layers; `panel.rs`: the few settings shown first for each element (`essentials`), background styles, order of the elements; `fields.rs`: friendly name, hint, group, control and default of every known key (defaults must match `src/config.rs`); `ui.rs`: the look (colors, fonts, icons, and shadcn buttons, fields, menus and dialogs: use these instead of plain egui ones); `controls.rs`: the input controls; `templates.rs`: new-widget templates and new-element presets; `i18n.rs`: PT/EN strings |
 | `widgets/` | Bundled example widgets. `config::tests::examples_parse` parses all of them |
 | `gallery/` | Widgets offered on the website but not built into the app, and `gallery.json`, the list of everything the gallery shows (bundled widgets too). `config::tests::gallery_works` runs them all |
 | `installer/` | Windows NSIS installer, icon, manifest; `installer/linux/install.sh` |
@@ -101,6 +102,7 @@ Never push directly to `main`, never force-push `main` or `dev`, never create or
 - `pages.yml` runs `scripts/gallery.py` and deploys `site/` to GitHub Pages on pushes to `main` that touch `site/`, `gallery/` or `widgets/`. A gallery widget that needs an unreleased version must not reach `main` before that release.
 
 ## Gotchas
+- The editor's look comes from `egui-shadcn`, used only in `editor/src/ui.rs`, which also works around its bugs. Version 0.5 needs egui 0.33, so `eframe` stays on 0.33 until the crate supports a newer one: bump both together. A new icon must be added to the font in `editor/assets/` (see its README).
 - The editor runs the engine (`engine/`) on half-typed widgets: a panic there closes the editor too. Its preview never reads or writes saved values (`widgets/.data/`).
 - `build.rs` embeds the icon, manifest and version info into the Windows exe (antivirus heuristics distrust exes without them). On Linux it does nothing.
 - GNOME has no layer-shell: widgets there use the X11 backend through XWayland.

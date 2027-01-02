@@ -18,7 +18,7 @@ Lightweight desktop widgets for **Windows and Linux** (KDE Plasma, GNOME, Hyprla
 
 ## Features
 - Transparent widgets drawn on the desktop, always on top or in a normal window layer. You can drag them, make them click-through and set their opacity.
-- Text (with wrapping, bold and italic), rectangles, bars, line graphs, circular gauges, images, a month calendar, text fields and an audio visualizer.
+- Text (with wrapping, bold and italic), rectangles, free shapes (SVG paths), bars, line graphs, circular gauges, images, a month calendar, text fields and an audio visualizer.
 - **Breezedesk Editor**: edit widgets visually, without touching TOML.
 - **Widget packages** (`.breeze`): share widgets as one file; double-click to install.
 - Sharp on high-DPI screens (125%, 150%, 4K) and across monitors with different scaling.
@@ -95,7 +95,7 @@ Installed copies check GitHub for a new release 20 seconds after starting and th
 - **Tray icon:** left click shows/hides all widgets; right click opens the menu.
 - **Menu** (tray icon or right click on a widget): *Show/Hide widgets*, *Widgets* (show/hide each one), *Lock positions*, *Edit widgets...*, *Get more widgets...* (the gallery), *Reload widgets*, *Open widgets folder*, *Install example widgets*, *Open log*, *Start with Windows*, *Check for updates*, *Automatic updates* and *Exit*.
 - **Drag:** drag any part of a widget that is not clickable. It snaps to screen edges and other widgets (hold **Shift** to place it freely). Positions and hidden widgets are saved in `widgets\breezedesk.state`.
-- **Edit visually:** *Edit widgets...* opens Breezedesk Editor (also in the Start menu). *New widget* starts from a template. The widget is shown live in the middle: click a part to change its text, color or size, drag it to move it, pull a corner to resize it, and use *Add* for more texts, bars, gauges, images... Everything is saved as you go and appears on the desktop, and Ctrl+Z undoes it. Every other setting is under *More options*, and the editor is in Portuguese and English.
+- **Edit visually:** *Edit widgets...* opens Breezedesk Editor (also in the Start menu). *New widget* starts from a template. The widget is shown live in the middle: click a part to change its text, color or size, drag it to move it, pull a corner to resize it or the round handle to turn it, draw shapes with the tools at the top (pen included), and use *Add* for more texts, bars, gauges, images... *Menu > Shortcuts* lists the keys. Everything is saved as you go and appears on the desktop, and Ctrl+Z undoes it. Every other setting is under *More options*, and the editor is in Portuguese and English.
 - **Packages:** double-click a `.breeze` file (or a `.plume` file from before the rename) to install its widgets (you are asked first). In the editor, *Share* creates one from a widget, with its script and images.
 - **Errors** in widget files show up as a notification and are written to `widgets\breezedesk.log`.
 - **Other folder:** `breezedesk.exe C:\my\widgets` uses that folder instead.
@@ -168,6 +168,7 @@ text = "{label}"
 |---|---|
 | `text` | x, y, text, size, color, align (`left`/`center`/`right`), font, bold, italic, wrap (width in pixels), max_lines |
 | `rect` | x, y, w, h, color, radius, border, border_width |
+| `path` | x, y, d, color (fill), border (line), border_width. Any shape: `d` is written like the `d` of an SVG path (`M L H V C S Q T A Z`), starting from x, y. |
 | `bar` | x, y, w, h, value, min (0), max (100), color, background, radius, vertical |
 | `graph` | x, y, w, h, value, min, max, color, fill, line_width, step |
 | `ring` | x, y (center), radius, thickness, value, min, max, color, background, start (-90), sweep (360), round_caps |
@@ -188,6 +189,7 @@ Fields every element has:
 | `rotate` | Degrees; can be an expression (`"second * 6"`). |
 | `rotate_center` | `[x, y]` pivot, in widget coordinates. Defaults to the element's center. |
 | `animate` | Bars and rings slide to new values over this many milliseconds (e.g. `300`). |
+| `name`, `locked` | For the editor only: the name in its list of layers, and `true` to keep the mouse from grabbing the element there. |
 
 Colors can be fixed (`"#FF8800"`) or expressions (`"cpu > 80 ? '#FF3B30' : accent"`).
 
@@ -286,7 +288,7 @@ They are stored in `widgets/.data/<file name of the widget>.json`, up to 1 MB pe
 | `src/package.rs` | `.breeze` widget packages |
 | `src/lib.rs`, `engine/` | The parts above as a crate, shared by the app and the editor |
 | `src/locale.rs`, `src/lhm.rs`, `src/ping.rs` | Date language, LibreHardwareMonitor sensors, ping |
-| `editor/` | Breezedesk Editor (egui), a separate program: `breezedesk-editor.exe` |
+| `editor/` | Breezedesk Editor (egui with shadcn components), a separate program: `breezedesk-editor.exe` |
 | `src/win.rs`, `src/tray.rs` | Windows, mouse, timers, auto-reload, blur, tray, settings |
 | `src/desk.rs`, `src/sysfont.rs` | Shared by both platforms: saved positions, frame cache, system fonts |
 | `src/linux/` | Linux: event loop, Wayland and X11 backends, tray (StatusNotifierItem), commands, settings |

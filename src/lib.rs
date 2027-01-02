@@ -15,6 +15,7 @@ pub mod log;
 pub mod media;
 pub mod metrics;
 pub mod package;
+pub mod path;
 pub mod ping;
 pub mod probe;
 pub mod render;

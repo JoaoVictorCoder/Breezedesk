@@ -2,6 +2,7 @@
 //! elements for "Add element".
 
 use crate::i18n::t;
+use crate::ui::icon;
 use toml_edit::{value, Table};
 
 pub struct Template {
@@ -145,6 +146,7 @@ pub fn element_cards() -> Vec<ElementCard> {
         c("graph", t("Gráfico", "Graph"), t("Uma linha com o histórico de um valor.", "A line with the history of a value.")),
         c("image", t("Imagem", "Image"), t("Uma foto, ícone ou a capa da música.", "A picture, icon or the music cover.")),
         c("rect", t("Retângulo", "Rectangle"), t("Uma forma colorida, para fundos e divisórias.", "A colored shape, for backgrounds and dividers.")),
+        c("path", t("Forma livre", "Free shape"), t("Estrela, seta, ícone... Você muda os pontos.", "A star, an arrow, an icon... You change its points.")),
         c("spectrum", t("Visualizador de áudio", "Audio visualizer"), t("Barras que dançam com o som do PC.", "Bars that dance to the PC's sound.")),
         c("input", t("Campo de texto", "Text field"), t("Um campo para digitar, que pode lembrar o texto.", "A field to type in, that can remember its text.")),
         c("calendar", t("Calendário", "Calendar"), t("O mês atual com o dia de hoje destacado.", "The current month with today highlighted.")),
@@ -154,6 +156,21 @@ pub fn element_cards() -> Vec<ElementCard> {
 /// Friendly name of an element type.
 pub fn type_name(ty: &str) -> &'static str {
     element_cards().into_iter().find(|c| c.ty == ty).map(|c| c.title).unwrap_or("?")
+}
+
+pub fn type_icon(ty: &str) -> char {
+    match ty {
+        "text" => icon::TYPE,
+        "bar" => icon::BAR,
+        "ring" => icon::GAUGE,
+        "graph" => icon::GRAPH,
+        "image" => icon::IMAGE,
+        "path" => icon::SPLINE,
+        "spectrum" => icon::SPECTRUM,
+        "input" => icon::FIELD,
+        "calendar" => icon::CALENDAR,
+        _ => icon::SQUARE,
+    }
 }
 
 /// A new element that looks good right away, placed at `y` in a widget `width` wide.
@@ -214,6 +231,12 @@ pub fn new_element(ty: &str, y: i64, width: i64) -> Table {
             tb["w"] = value(w);
             tb["h"] = value(2i64);
             tb["color"] = value("#FFFFFF30");
+        }
+        "path" => {
+            tb["x"] = value(x);
+            tb["y"] = value(y);
+            tb["d"] = value("M32 0 L42 20 L64 23 L48 39 L52 61 L32 51 L12 61 L16 39 L0 23 L22 20 Z");
+            tb["color"] = value("#FBBF24");
         }
         "spectrum" => {
             tb["x"] = value(x);
@@ -281,6 +304,10 @@ pub fn element_sample(ty: &str) -> String {
                 e[k] = value(v);
             }
         }),
+        "path" => add(&|e| {
+            e["x"] = value(68i64);
+            e["y"] = value(19i64);
+        }),
         "input" => add(&|e| e["y"] = value(34i64)),
         // Nothing to show without a file or sound: drawn with other elements.
         "image" | "spectrum" => {
@@ -317,6 +344,7 @@ pub fn bottom(tb: &Table) -> f64 {
             y + n("size").unwrap_or(14.0) * 1.4 * lines
         }
         Some("ring") => y + n("radius").unwrap_or(0.0),
+        Some("path") => y + crate::geometry::path(tb).and_then(|d| Some(d.build(0.0, 0.0)?.bounds().bottom() as f64)).unwrap_or(0.0).max(0.0),
         // Without a height the image keeps its own size: guess from the width.
         Some("image") => y + n("h").or(n("w")).unwrap_or(64.0),
         _ => y + n("h").unwrap_or(0.0),

@@ -3,6 +3,7 @@
 
 use crate::fields::{self, Ctx, Field, Group, Kind};
 use crate::i18n::t;
+use crate::ui::{self, icon};
 use eframe::egui::{self, RichText};
 use std::path::Path;
 use toml_edit::{DocumentMut, Item, Table, Value};
@@ -114,7 +115,7 @@ pub fn edit_table(ui: &mut egui::Ui, table: &mut Table, ctx: Ctx, known: &[&str]
         }
         let set = in_group.iter().filter(|(k, _)| table.contains_key(k)).count() + if group == Group::Advanced { unknown.len() } else { 0 };
         let title = if set > 0 { format!("{} ({set})", group.title()) } else { group.title().to_string() };
-        egui::CollapsingHeader::new(title).id_salt((id, group as u8, "h")).show(ui, |ui| {
+        ui::collapsible(ui, (id, group as u8, "h"), &title, |ui| {
             for (key, field) in &in_group {
                 changed |= field_row(ui, table, ctx, key, field, o, id);
             }
@@ -192,14 +193,14 @@ fn field_row(ui: &mut egui::Ui, table: &mut Table, ctx: Ctx, name: &str, field: 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if present && !field.required {
                     let tip = if default.is_some() { t("Voltar ao padrão", "Back to default") } else { t("Remover", "Remove") };
-                    if ui.add(egui::Button::new("×").small().frame(false)).on_hover_text(tip).clicked() {
+                    if ui::clear_button(ui, tip).clicked() {
                         edit = Some(Edit::Remove);
                     }
                 }
                 match &current {
-                    Some(v) if beside => edit = control(ui, key, field.kind, v, o).or(edit.take()),
+                    Some(v) if beside => edit = control(ui, key, field, v, o).or(edit.take()),
                     // Optional and unset (e.g. a border): one click adds it.
-                    None if beside && ui.button(t("+ Adicionar", "+ Add")).clicked() => {
+                    None if beside && ui.add(ui::Button::new(t("Adicionar", "Add")).icon(icon::PLUS)).clicked() => {
                         edit = match field.kind {
                             // An empty file name would be a real (broken) value: pick the file first.
                             Kind::File(exts) => pick_file(exts, t("Arquivo", "File"), o, true).map(|p| Edit::Set(p.into())),
@@ -212,7 +213,7 @@ fn field_row(ui: &mut egui::Ui, table: &mut Table, ctx: Ctx, name: &str, field: 
         });
         if !beside {
             let v = current.unwrap_or_else(|| Value::from(""));
-            edit = control(ui, key, field.kind, &v, o).or(edit.take());
+            edit = control(ui, key, field, &v, o).or(edit.take());
         }
     });
     ui.add_space(4.0);
@@ -248,7 +249,7 @@ fn raw_row(ui: &mut egui::Ui, table: &mut Table, key: &str, id: &str) -> bool {
     ui.horizontal(|ui| {
         ui.label(RichText::new(key).monospace());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            remove = ui.add(egui::Button::new("×").small().frame(false)).on_hover_text(t("Remover", "Remove")).clicked();
+            remove = ui::clear_button(ui, t("Remover", "Remove")).clicked();
         });
     });
     ui.push_id((id, key, "raw"), |ui| {
@@ -272,12 +273,6 @@ pub fn edit_plain_table(ui: &mut egui::Ui, table: &mut Table, id: &str) -> bool 
         changed |= raw_row(ui, table, key, id);
     }
     changed
-}
-
-/// A text field that keeps its width inside grids (egui would shrink it to
-/// the column width of the previous frame).
-fn sized(edit: egui::TextEdit<'_>, w: f32) -> egui::TextEdit<'_> {
-    edit.desired_width(w).min_size(egui::vec2(w, 0.0))
 }
 
 fn text_width(ui: &egui::Ui) -> f32 {
@@ -320,7 +315,7 @@ fn swatches(ui: &mut egui::Ui, text: &mut String) -> bool {
         for [r, g, b] in SWATCHES {
             let (rect, resp) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::click());
             let on = now.is_some_and(|c| c[..3] == [r, g, b]);
-            let ring = if on || resp.hovered() { egui::Stroke::new(2.0, crate::canvas::ACCENT) } else { egui::Stroke::new(1.0, egui::Color32::from_white_alpha(50)) };
+            let ring = if on || resp.hovered() { egui::Stroke::new(2.0_f32, ui::palette().ring) } else { egui::Stroke::new(1.0_f32, egui::Color32::from_white_alpha(50)) };
             ui.painter().circle(rect.center(), 9.5, egui::Color32::from_rgb(r, g, b), ring);
             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 *text = color_hex([r, g, b, now.map_or(255, |c| c[3])]);
@@ -331,12 +326,13 @@ fn swatches(ui: &mut egui::Ui, text: &mut String) -> bool {
     changed
 }
 
-fn control(ui: &mut egui::Ui, key: &str, kind: Kind, v: &Value, o: &Opts) -> Option<Edit> {
+fn control(ui: &mut egui::Ui, key: &str, field: &Field, v: &Value, o: &Opts) -> Option<Edit> {
+    let kind = field.kind;
     let set = |v: Value| Some(Edit::Set(v));
     match (kind, v) {
         (Kind::Bool, Value::Boolean(b)) => {
             let mut x = *b.value();
-            if ui.checkbox(&mut x, "").changed() {
+            if ui::switch(ui, &mut x, field.label).changed() {
                 return set(x.into());
             }
             None
@@ -346,9 +342,7 @@ fn control(ui: &mut egui::Ui, key: &str, kind: Kind, v: &Value, o: &Opts) -> Opt
             if let Some(range) = slider_range(key) {
                 let whole = !matches!(v, Value::Float(_));
                 let step = if range.end() - range.start() <= 10.0 { 0.5 } else { 1.0 };
-                let s = egui::Slider::new(&mut n, range).clamping(egui::SliderClamping::Never).step_by(step);
-                let s = s.custom_formatter(|n, _| ((n * 100.0).round() / 100.0).to_string());
-                if ui.add(s).changed() {
+                if ui::slider(ui, &mut n, range, step, "") {
                     return set(if n.fract() == 0.0 && whole { (n as i64).into() } else { n.into() });
                 }
                 return None;
@@ -366,7 +360,7 @@ fn control(ui: &mut egui::Ui, key: &str, kind: Kind, v: &Value, o: &Opts) -> Opt
             }
             // Only limits dragging: a value already in the file is left alone.
             dv = dv.clamp_existing_to_range(false);
-            if ui.add(dv).changed() {
+            if ui::number(ui, dv).changed() {
                 let whole = n.fract() == 0.0 && !matches!(v, Value::Float(_));
                 return set(if float && !whole { n.into() } else { (n.round() as i64).into() });
             }
@@ -374,21 +368,21 @@ fn control(ui: &mut egui::Ui, key: &str, kind: Kind, v: &Value, o: &Opts) -> Opt
         }
         (Kind::Opacity255, Value::Integer(i)) => {
             let mut pct = (*i.value() as f64 * 100.0 / 255.0).round();
-            if ui.add(egui::Slider::new(&mut pct, 0.0..=100.0).suffix(" %").integer().clamping(egui::SliderClamping::Never)).changed() {
+            if ui::slider(ui, &mut pct, 0.0..=100.0, 1.0, " %") {
                 return set(((pct * 255.0 / 100.0).round() as i64).clamp(0, 255).into());
             }
             None
         }
         (Kind::Opacity1, Value::Integer(_) | Value::Float(_)) => {
             let mut pct = (num(v).unwrap_or(1.0) * 100.0).round();
-            if ui.add(egui::Slider::new(&mut pct, 0.0..=100.0).suffix(" %").integer().clamping(egui::SliderClamping::Never)).changed() {
+            if ui::slider(ui, &mut pct, 0.0..=100.0, 1.0, " %") {
                 return set((pct / 100.0).clamp(0.0, 1.0).into());
             }
             None
         }
         (Kind::Millis, Value::Integer(i)) => {
             let mut s = *i.value() as f64 / 1000.0;
-            let r = ui.add(egui::DragValue::new(&mut s).speed(0.05).range(0.016..=86400.0).clamp_existing_to_range(false).max_decimals(3).suffix(" s"));
+            let r = ui::number(ui, egui::DragValue::new(&mut s).speed(0.05).range(0.016..=86400.0).clamp_existing_to_range(false).max_decimals(3).suffix(" s"));
             if r.changed() {
                 return set(((s * 1000.0).round().max(16.0) as i64).into());
             }
@@ -401,8 +395,7 @@ fn control(ui: &mut egui::Ui, key: &str, kind: Kind, v: &Value, o: &Opts) -> Opt
             let width = if parse_color(&text).is_some() { 110.0 } else { text_width(ui) };
             ui.horizontal(|ui| {
                 changed |= color_button(ui, &mut text);
-                changed |= ui
-                    .add(sized(egui::TextEdit::singleline(&mut text), width))
+                changed |= ui::input(ui, "color", &mut text, width, "")
                     .on_hover_text(t("#RRGGBB ou #RRGGBBAA (AA = transparência), ou uma expressão.", "#RRGGBB or #RRGGBBAA (AA = transparency), or an expression."))
                     .changed();
             });
@@ -411,19 +404,18 @@ fn control(ui: &mut egui::Ui, key: &str, kind: Kind, v: &Value, o: &Opts) -> Opt
         (Kind::Choice(opts), Value::String(s)) => {
             let mut cur = s.value().clone();
             if key == "align" {
-                let mut changed = false;
-                ui.horizontal(|ui| {
-                    for (val, pt, en) in opts {
-                        changed |= ui.selectable_value(&mut cur, val.to_string(), t(pt, en)).changed();
-                    }
-                });
-                return changed.then(|| Edit::Set(cur.into()));
+                let names: Vec<&str> = opts.iter().map(|(_, pt, en)| t(pt, en)).collect();
+                let now = opts.iter().position(|(val, _, _)| *val == cur);
+                return ui::toggle_group(ui, &names, now).filter(|i| Some(*i) != now).map(|i| Edit::Set(opts[i].0.into()));
             }
             let shown = fields::preset_label(opts, &cur).map(str::to_string).unwrap_or_else(|| cur.clone());
             let mut changed = false;
-            egui::ComboBox::from_id_salt("choice").selected_text(shown).show_ui(ui, |ui| {
+            ui::select(ui, &shown, text_width(ui), |ui| {
                 for (val, pt, en) in opts {
-                    changed |= ui.selectable_value(&mut cur, val.to_string(), t(pt, en)).changed();
+                    if ui::option(ui, cur == *val, t(pt, en)).clicked() && cur != *val {
+                        cur = val.to_string();
+                        changed = true;
+                    }
                 }
             });
             changed.then(|| Edit::Set(cur.into()))
@@ -432,19 +424,20 @@ fn control(ui: &mut egui::Ui, key: &str, kind: Kind, v: &Value, o: &Opts) -> Opt
             let mut text = s.value().clone();
             let mut changed = false;
             let mut own = true;
+            let focus = key == "text" && ui::wants_text(ui.ctx());
             // Text that is just one piece of data: shown by its name, not as code.
             if key == "text" {
-                let own_id = ui.scope_id().with("own-text");
+                let own_id = ui.id().with("own-text");
                 let preset = fields::insert_label(&text);
-                own = preset.is_none() || ui.data(|d| d.get_temp(own_id)).unwrap_or(false);
+                own = focus || preset.is_none() || ui.data(|d| d.get_temp(own_id)).unwrap_or(false);
                 let shown = preset.filter(|_| !own).unwrap_or(t("Meu próprio texto", "My own text"));
-                egui::ComboBox::from_id_salt("text-kind").width(text_width(ui)).selected_text(shown).show_ui(ui, |ui| {
-                    if ui.selectable_label(own, t("Meu próprio texto", "My own text")).clicked() {
+                ui::select(ui, shown, text_width(ui), |ui| {
+                    if ui::option(ui, own, t("Meu próprio texto", "My own text")).clicked() {
                         own = true;
                     }
-                    ui.separator();
+                    ui::menu_separator(ui);
                     for (ins, pt, en) in fields::INSERTS {
-                        if ui.selectable_label(preset == Some(t(pt, en)) && !own, t(pt, en)).clicked() {
+                        if ui::option(ui, preset == Some(t(pt, en)) && !own, t(pt, en)).clicked() {
                             text = ins.to_string();
                             changed = true;
                             own = false;
@@ -454,25 +447,25 @@ fn control(ui: &mut egui::Ui, key: &str, kind: Kind, v: &Value, o: &Opts) -> Opt
                 ui.data_mut(|d| d.insert_temp(own_id, own));
             }
             if own {
-                let edit = if key == "text" { egui::TextEdit::multiline(&mut text).desired_rows(2) } else { egui::TextEdit::singleline(&mut text) };
-                changed |= ui.add(sized(edit, text_width(ui))).changed();
+                let width = text_width(ui);
+                let r = if key == "text" { ui::textarea(ui, "text", &mut text, width) } else { ui::input(ui, "text", &mut text, width, "") };
+                if focus {
+                    r.request_focus();
+                }
+                changed |= r.changed();
                 if key != "url" {
-                    ui.menu_button(t("+ Inserir dado", "+ Insert data"), |ui| {
-                        egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                            for (ins, pt, en) in fields::INSERTS {
-                                if ui.button(t(pt, en)).on_hover_text(*ins).clicked() {
-                                    if !text.is_empty() && !text.ends_with(' ') {
-                                        text.push(' ');
-                                    }
-                                    text.push_str(ins);
-                                    changed = true;
-                                    ui.close();
+                    let b = ui.add(ui::Button::new(t("Inserir dado", "Insert data")).icon(icon::PLUS)).on_hover_text(t("Adiciona ao texto um dado que se atualiza sozinho.", "Adds data that updates by itself to the text."));
+                    ui::menu(ui, &b, 240.0, |ui| {
+                        for (ins, pt, en) in fields::INSERTS {
+                            if ui::option(ui, false, t(pt, en)).on_hover_text(*ins).clicked() {
+                                if !text.is_empty() && !text.ends_with(' ') {
+                                    text.push(' ');
                                 }
+                                text.push_str(ins);
+                                changed = true;
                             }
-                        });
-                    })
-                    .response
-                    .on_hover_text(t("Adiciona ao texto um dado que se atualiza sozinho.", "Adds data that updates by itself to the text."));
+                        }
+                    });
                 }
                 if key == "text" && text.contains('{') {
                     ui.label(RichText::new(t("O que está entre { } é um dado que se atualiza sozinho.", "What is between { } is data that updates by itself.")).small().weak());
@@ -486,26 +479,26 @@ fn control(ui: &mut egui::Ui, key: &str, kind: Kind, v: &Value, o: &Opts) -> Opt
                 other => other.to_string().trim().to_string(),
             };
             let mut changed = false;
-            let own_id = ui.scope_id().with("own-data");
+            let own_id = ui.id().with("own-data");
             let preset = fields::preset_label(fields::DATA, text.trim());
             let mut own = preset.is_none() || ui.data(|d| d.get_temp(own_id)).unwrap_or(false);
             let shown = preset.filter(|_| !own).unwrap_or(t("Outro (escrever)", "Other (type it)"));
-            egui::ComboBox::from_id_salt("data").width(text_width(ui)).selected_text(shown).show_ui(ui, |ui| {
+            ui::select(ui, shown, text_width(ui), |ui| {
                 for (val, pt, en) in fields::DATA {
-                    if ui.selectable_label(!own && text.trim() == *val, t(pt, en)).clicked() {
+                    if ui::option(ui, !own && text.trim() == *val, t(pt, en)).clicked() {
                         text = val.to_string();
                         changed = true;
                         own = false;
                     }
                 }
-                if ui.selectable_label(own, t("Outro (escrever)", "Other (type it)")).clicked() {
+                if ui::option(ui, own, t("Outro (escrever)", "Other (type it)")).clicked() {
                     own = true;
                 }
             });
             ui.data_mut(|d| d.insert_temp(own_id, own));
             if own {
-                changed |= ui
-                    .add(sized(egui::TextEdit::singleline(&mut text), text_width(ui)).font(egui::TextStyle::Monospace))
+                let width = text_width(ui);
+                changed |= ui::input(ui, "expression", &mut text, width, "")
                     .on_hover_text(t("Expressão (para usuários avançados), ex.: cpu_core(0) ou ram_used * 10", "Expression (for advanced users), e.g. cpu_core(0) or ram_used * 10"))
                     .changed();
             }
@@ -516,7 +509,7 @@ fn control(ui: &mut egui::Ui, key: &str, kind: Kind, v: &Value, o: &Opts) -> Opt
                 Value::String(s) => s.value().clone(),
                 other => other.to_string().trim().to_string(),
             };
-            if ui.add(sized(egui::TextEdit::singleline(&mut text), 160.0).font(egui::TextStyle::Monospace)).changed() {
+            if ui::input(ui, "expression", &mut text, 160.0, "").changed() {
                 return set(expr_value(&text));
             }
             None
@@ -526,7 +519,8 @@ fn control(ui: &mut egui::Ui, key: &str, kind: Kind, v: &Value, o: &Opts) -> Opt
         (Kind::Font, Value::String(s)) => file(ui, s.value(), fields::FONTS, t("Fonte", "Font"), o, false),
         (Kind::Plain, Value::String(s)) => {
             let mut text = s.value().clone();
-            if ui.add(sized(egui::TextEdit::singleline(&mut text), text_width(ui))).changed() {
+            let width = text_width(ui);
+            if ui::input(ui, "plain", &mut text, width, "").changed() {
                 return set(text.into());
             }
             None
@@ -557,8 +551,9 @@ fn file(ui: &mut egui::Ui, current: &str, exts: &[&str], name: &str, o: &Opts, r
     let mut text = current.to_string();
     let mut changed = false;
     ui.horizontal(|ui| {
-        changed |= ui.add(sized(egui::TextEdit::singleline(&mut text), text_width(ui) - 110.0).hint_text(t("nenhum arquivo", "no file"))).changed();
-        if ui.button(t("Procurar...", "Browse...")).clicked() {
+        let width = text_width(ui) - 118.0;
+        changed |= ui::input(ui, "file", &mut text, width, t("nenhum arquivo", "no file")).changed();
+        if ui.add(ui::Button::new(t("Procurar", "Browse")).icon(icon::FOLDER)).clicked() {
             if let Some(p) = pick_file(exts, name, o, relative) {
                 text = p;
                 changed = true;
@@ -574,7 +569,7 @@ fn action(ui: &mut egui::Ui, current: &str, o: &Opts) -> Option<Edit> {
     let mut changed = false;
     let mut remove = false;
     // "Custom" chosen: keep the text field visible even for a preset action.
-    let custom_id = ui.scope_id().with("custom-action");
+    let custom_id = ui.id().with("custom-action");
     let mut custom = ui.data(|d| d.get_temp::<bool>(custom_id)).unwrap_or(false);
     let is_site = text.starts_with("http://") || text.starts_with("https://");
     let shown = if text.is_empty() {
@@ -587,13 +582,13 @@ fn action(ui: &mut egui::Ui, current: &str, o: &Opts) -> Option<Edit> {
         t("Personalizado", "Custom")
     };
     ui.vertical(|ui| {
-        egui::ComboBox::from_id_salt("action").width(text_width(ui)).selected_text(shown).show_ui(ui, |ui| {
-            if ui.selectable_label(text.is_empty() && !custom, t("Nada", "Nothing")).clicked() {
+        ui::select(ui, shown, text_width(ui), |ui| {
+            if ui::option(ui, text.is_empty() && !custom, t("Nada", "Nothing")).clicked() {
                 remove = !text.is_empty();
                 custom = false;
             }
             for (a, pt, en) in fields::ACTIONS {
-                if ui.selectable_label(false, t(pt, en)).clicked() {
+                if ui::option(ui, text == *a, t(pt, en)).clicked() {
                     if *a == "https://" {
                         // Wait for the address: an empty "https://" would be a broken click.
                         custom = true;
@@ -604,21 +599,21 @@ fn action(ui: &mut egui::Ui, current: &str, o: &Opts) -> Option<Edit> {
                     }
                 }
             }
-            if ui.selectable_label(false, t("Abrir um programa ou arquivo...", "Open a program or file...")).clicked() {
+            if ui::option(ui, false, t("Abrir um programa ou arquivo...", "Open a program or file...")).clicked() {
                 if let Some(p) = pick_file(&["*"], t("Todos os arquivos", "All files"), o, true) {
                     text = if p.contains(' ') { format!("\"{p}\"") } else { p };
                     changed = true;
                     custom = true;
                 }
             }
-            if ui.selectable_label(false, t("Personalizado (escrever a ação)", "Custom (type the action)")).clicked() {
+            if ui::option(ui, custom, t("Personalizado (escrever a ação)", "Custom (type the action)")).clicked() {
                 custom = true;
             }
         });
         if custom || is_site || (!text.is_empty() && shown == t("Personalizado", "Custom")) {
             // Nothing is written until something is typed.
-            changed |= ui
-                .add(sized(egui::TextEdit::singleline(&mut text).hint_text(t("https://... ou !media:stop", "https://... or !media:stop")), text_width(ui)))
+            let width = text_width(ui);
+            changed |= ui::input(ui, "action", &mut text, width, t("https://... ou !media:stop", "https://... or !media:stop"))
                 .on_hover_text(t("Site, programa, pasta, ou ação como !media:next, !set:var=valor, !lua:função", "Website, program, folder, or an action like !media:next, !set:var=value, !lua:function"))
                 .changed();
         }
@@ -635,15 +630,15 @@ fn raw(ui: &mut egui::Ui, key: &str, v: &mut Value) -> Option<Value> {
     match v {
         Value::Integer(i) => {
             let mut n = *i.value();
-            ui.add(egui::DragValue::new(&mut n)).changed().then(|| n.into())
+            ui::number(ui, egui::DragValue::new(&mut n)).changed().then(|| n.into())
         }
         Value::Float(f) => {
             let mut n = *f.value();
-            ui.add(egui::DragValue::new(&mut n).speed(0.1)).changed().then(|| n.into())
+            ui::number(ui, egui::DragValue::new(&mut n).speed(0.1)).changed().then(|| n.into())
         }
         Value::Boolean(b) => {
             let mut x = *b.value();
-            ui.checkbox(&mut x, "").changed().then(|| x.into())
+            ui::switch(ui, &mut x, key).changed().then(|| x.into())
         }
         Value::String(s) => {
             let mut text = s.value().clone();
@@ -651,16 +646,15 @@ fn raw(ui: &mut egui::Ui, key: &str, v: &mut Value) -> Option<Value> {
             ui.horizontal(|ui| {
                 changed |= color_button(ui, &mut text);
                 let w = text_width(ui);
-                let edit = if text.contains('\n') { egui::TextEdit::multiline(&mut text).desired_rows(2) } else { egui::TextEdit::singleline(&mut text) };
-                changed |= ui.add(sized(edit, w)).changed();
+                changed |= if text.contains('\n') { ui::textarea(ui, "raw", &mut text, w) } else { ui::input(ui, "raw", &mut text, w, "") }.changed();
             });
-            let _ = key;
             changed.then(|| text.into())
         }
         other => {
             // Lists and inline tables: edited as TOML text.
             let mut text = other.to_string().trim().to_string();
-            let r = ui.add(sized(egui::TextEdit::singleline(&mut text), text_width(ui)).font(egui::TextStyle::Monospace));
+            let width = text_width(ui);
+            let r = ui::input(ui, "toml", &mut text, width, "");
             if r.changed() {
                 if let Ok(doc) = format!("x = {text}").parse::<DocumentMut>() {
                     return doc.get("x").and_then(|i| i.as_value()).cloned();
